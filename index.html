@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>InvestDog｜台股產業鏈・題材熱力・量化選股平台</title>
+  <meta name="description" content="InvestDog 每日自動串接臺灣證券交易所（TWSE）與櫃買中心（TPEx）盤後公開數據，整合台股大盤結構、上下游產業供應鏈、題材熱力圖、三大法人籌碼與多因子量化選股。" />
+  <link rel="canonical" href="https://investdog.pages.dev/" />
+  <meta property="og:site_name" content="InvestDog" />
+  <meta property="og:title" content="InvestDog｜台股產業鏈・題材熱力・量化選股平台" />
+  <meta property="og:description" content="看懂產業脈絡，掌握資金流向。每日自動同步台股證交所與櫃買中心最新盤後行情、供應鏈圖譜與量化選股。" />
+  <meta property="og:url" content="https://investdog.pages.dev/" />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/jpeg" href="./assets/logo.jpg" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./css/index.css" />
+</head>
+<body>
+  <!-- Sticky Top Navigation -->
+  <header class="site-header">
+    <div class="header-inner">
+      <a id="brand-home-link" href="#market" class="brand-link" aria-label="InvestDog 首頁">
+        <img src="./assets/logo.jpg" alt="InvestDog 品牌標誌" class="brand-logo" />
+        <div class="brand-title-wrap">
+          <span class="brand-code">INVESTDOG</span>
+          <span class="brand-name">台股產業情報</span>
+        </div>
+      </a>
+
+      <nav class="primary-nav" aria-label="主要功能導覽">
+        <button id="nav-focus" class="nav-tab active" data-section="focus">焦點</button>
+        <button id="nav-themes" class="nav-tab" data-section="themes">產業</button>
+        <button id="nav-screener" class="nav-tab" data-section="screener">選股</button>
+        <button id="nav-notes" class="nav-tab" data-section="notes">筆記</button>
+        <button id="nav-watchlist" class="nav-tab" data-section="watchlist">我的</button>
+      </nav>
+
+      <div class="header-actions">
+        <button id="open-search-btn" class="search-trigger" type="button" aria-label="搜尋個股或題材">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span>搜尋個股或題材</span>
+          <kbd class="kbd-hint">Ctrl K</kbd>
+        </button>
+        <button id="theme-toggle-btn" class="icon-btn" type="button" aria-label="切換日間或夜晚模式"></button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Sub-Navigation & Live Sync Timestamp Strip -->
+  <div class="subnav-bar">
+    <div class="subnav-inner">
+      <div id="subnav-pills" class="subnav-pills" role="tablist"></div>
+      <div class="data-stamp">
+        <span class="domain-tag">investdog</span>
+        <span id="header-data-stamp" class="num">TWSE / TPEx 自動同步中</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dynamic Main View -->
+  <main id="app-main" class="main-container"></main>
+
+  <!-- Global Search Command Modal (Ctrl+K) -->
+  <div id="search-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="搜尋個股或產業題材">
+    <div class="modal-panel" style="max-width:560px">
+      <input id="global-search-input" class="search-modal-input" type="search" placeholder="輸入股票代號、公司名稱或題材（例：2330、台積電、CoWoS、BBU）..." autocomplete="off" />
+      <div id="global-search-results" class="search-results"></div>
+    </div>
+  </div>
+
+  <!-- Individual Stock Detail Modal -->
+  <div id="stock-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="個股深度資訊">
+    <div id="stock-modal-body" class="modal-panel"></div>
+  </div>
+
+  <!-- Floating InvestDog Research Assistant -->
+  <button id="assistant-fab" class="assistant-fab" type="button">
+    <span style="color:var(--accent)">✦</span>
+    <span>InvestDog 助教</span>
+  </button>
+
+  <aside id="assistant-drawer" class="assistant-drawer" aria-label="InvestDog 智庫助教">
+    <div style="padding:12px 16px;border-bottom:1px solid var(--border-subtle);display:flex;justify-content:space-between;align-items:center">
+      <div>
+        <strong style="font-size:14px">InvestDog 產業智庫助教</strong>
+        <div style="font-size:11px;color:var(--ink-muted)">即時查詢題材強弱、供應鏈與證交所最新收盤數據</div>
+      </div>
+      <button id="close-assistant-btn" class="icon-btn" style="width:28px;height:28px" aria-label="關閉助教">✕</button>
+    </div>
+    <div style="padding:10px 12px;display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--border-subtle)">
+      <button class="seg-btn active" data-quick-ask="今日最強題材有哪些？">今日最強題材</button>
+      <button class="seg-btn active" data-quick-ask="三大法人買超重點？">法人籌碼重點</button>
+      <button class="seg-btn active" data-quick-ask="CoWoS 供應鏈">CoWoS 供應鏈</button>
+    </div>
+    <div id="assistant-messages" style="padding:12px;height:230px;overflow-y:auto;display:flex;flex-direction:column;gap:8px">
+      <div style="background:var(--bg-surface-2);padding:9px 12px;border-radius:12px;font-size:12.5px;line-height:1.55">
+        您好！歡迎來到 <strong>InvestDog</strong>。本站已串接證交所（TWSE）與櫃買中心（TPEx）真實盤後行情，您可以點選快捷按鈕或輸入股票代號（如 <code>2330</code>、<code>6515</code>）查詢。
+      </div>
+    </div>
+    <form id="assistant-form" style="padding:10px;border-top:1px solid var(--border-subtle);display:flex;gap:6px">
+      <input id="assistant-input" class="input-field" style="flex:1" placeholder="詢問題材、法人或代號..." />
+      <button type="submit" class="btn-primary">送出</button>
+    </form>
+  </aside>
+
+  <!-- Site Footer -->
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div>
+        <strong style="color:var(--ink-secondary)">InvestDog</strong>｜台股產業與市場資訊平台（每日自動同步證交所 TWSE 與櫃買中心 TPEx 盤後公開資料），不構成任何投資買賣建議；實際數字以官方公告為準。
+      </div>
+      <div id="footer-sync-meta" style="display:flex;gap:16px">
+        <span>資料來源：TWSE / TPEx OpenAPI</span>
+        <span>台灣市場慣例：紅漲綠跌</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./js/data.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

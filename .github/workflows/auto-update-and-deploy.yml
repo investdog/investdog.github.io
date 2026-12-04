@@ -1,0 +1,59 @@
+name: InvestDog Auto Sync TWSE/TPEx & Deploy Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+  schedule:
+    # 台灣時間週一至週五 15:15 與 17:15 自動抓取證交所與櫃買中心盤後資料並重新部署
+    - cron: "15 7 * * 1-5"
+    - cron: "15 9 * * 1-5"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "investdog-pages"
+  cancel-in-progress: false
+
+jobs:
+  sync-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch latest TWSE & TPEx post-market data
+        run: python3 scripts/update_market_data.py
+
+      - name: Commit updated market snapshot if changed
+        run: |
+          git config user.name "InvestDog AutoBot"
+          git config user.email "autobot@investdog.local"
+          git add js/data.js data/market_snapshot.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(data): auto-sync TWSE/TPEx market data $(date -u +'%Y-%m-%d')"
+            git push
+          fi
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "."
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

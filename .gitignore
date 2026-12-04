@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+data/daemon.log
+.DS_Store
