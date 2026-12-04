@@ -463,8 +463,10 @@ def main() -> None:
         val_ntd = to_float(r.get("TradeValue"))
         total_trade_value_ntd += val_ntd
         if len(code) == 4 and code.isdigit() and not code.startswith("00") and close > 0:
-            raw_chg_str = str(r.get("Change", "0")).strip()
-            chg = -to_float(raw_chg_str) if "-" in raw_chg_str else to_float(raw_chg_str)
+            raw_chg_str = str(r.get("Change", "0")).strip().replace("−", "-")
+            chg = to_float(raw_chg_str)
+            if ("▼" in raw_chg_str or "跌" in raw_chg_str) and chg > 0:
+                chg = -chg
             prev = close - chg
             pct = round((chg / prev) * 100, 2) if prev > 0 else 0.0
             record_breadth(pct)
@@ -490,8 +492,10 @@ def main() -> None:
         val_ntd = to_float(r.get("TransactionAmount"))
         total_trade_value_ntd += val_ntd
         if len(code) == 4 and code.isdigit() and not code.startswith("00") and close > 0:
-            raw_chg_str = str(r.get("Change", "0")).strip()
-            chg = -to_float(raw_chg_str) if "-" in raw_chg_str else to_float(raw_chg_str)
+            raw_chg_str = str(r.get("Change", "0")).strip().replace("−", "-")
+            chg = to_float(raw_chg_str)
+            if ("▼" in raw_chg_str or "跌" in raw_chg_str) and chg > 0:
+                chg = -chg
             prev = close - chg
             pct = round((chg / prev) * 100, 2) if prev > 0 else 0.0
             record_breadth(pct)

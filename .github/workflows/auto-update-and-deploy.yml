@@ -34,7 +34,9 @@ jobs:
           python-version: "3.12"
 
       - name: Fetch latest TWSE & TPEx post-market data
-        run: python3 scripts/update_market_data.py
+        continue-on-error: ${{ github.event_name == 'push' }}
+        run: |
+          python3 scripts/update_market_data.py || (sleep 5 && python3 scripts/update_market_data.py)
 
       - name: Commit updated market snapshot if changed
         run: |
@@ -43,11 +45,13 @@ jobs:
           git add js/data.js data/market_snapshot.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(data): auto-sync TWSE/TPEx market data $(date -u +'%Y-%m-%d')"
-            git push
+            git push origin HEAD:main
           fi
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v3
