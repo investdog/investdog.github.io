@@ -42,7 +42,7 @@ jobs:
         run: |
           git config user.name "InvestDog AutoBot"
           git config user.email "autobot@investdog.local"
-          git add js/data.js data/market_snapshot.json
+          git add index.html js/data.js data/market_snapshot.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(data): auto-sync TWSE/TPEx market data $(date -u +'%Y-%m-%d')"
             git push origin HEAD:main

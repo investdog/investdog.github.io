@@ -8,6 +8,7 @@ import datetime
 import json
 import math
 import pathlib
+import re
 import ssl
 import urllib.request
 from typing import Any, Dict, List
@@ -15,6 +16,7 @@ from typing import Any, Dict, List
 ROOT_DIR = pathlib.Path(__file__).resolve().parent.parent
 DATA_JSON_PATH = ROOT_DIR / "data" / "market_snapshot.json"
 DATA_JS_PATH = ROOT_DIR / "js" / "data.js"
+INDEX_HTML_PATH = ROOT_DIR / "index.html"
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) InvestDogSync/1.0",
@@ -282,34 +284,129 @@ THEMES_META: List[Dict[str, Any]] = [
 def main() -> None:
     print("[InvestDog] 開始同步臺灣證券交易所 (TWSE) 與櫃買中心 (TPEx) 最新盤後資料...")
 
-    # 1. 抓取 TWSE 大盤指數與類股指數 (MI_INDEX)
-    mi_index = fetch_json("https://openapi.twse.com.tw/v1/exchangeReport/MI_INDEX")
-    taiex_row = next((r for r in mi_index if r.get("指數") == "發行量加權股價指數"), mi_index[0])
-    data_date = roc_to_iso(taiex_row.get("日期", ""))
-    taiex_close = to_float(taiex_row.get("收盤指數"))
-    sign_mult = -1.0 if str(taiex_row.get("漲跌", "")).strip() == "-" else 1.0
-    taiex_change = round(sign_mult * to_float(taiex_row.get("漲跌點數")), 2)
-    taiex_pct = round(sign_mult * to_float(taiex_row.get("漲跌百分比")), 2)
-    taiex_prev = round(taiex_close - taiex_change, 2)
+    def parse_rwd_sign(raw_html: Any) -> str:
+        txt = re.sub(r"<[^>]+>", "", str(raw_html or "")).strip()
+        if "-" in txt or "−" in txt:
+            return "-"
+        if "+" in txt:
+            return "+"
+        return ""
 
-    # 官方類股漲跌排行
+    # 1. 抓取 TWSE 大盤指數、類股指數與上市全市場收盤行情（優先採用當日即時結算之 RWD 盤後端點，若異常則回退 OpenAPI）
+    use_rwd = False
+    mi_rwd: Dict[str, Any] = {}
+    rwd_date = ""
+    try:
+        mi_rwd = fetch_json("https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?response=json&type=ALLBUT0999", timeout=25)
+        if mi_rwd.get("stat") == "OK" and mi_rwd.get("tables"):
+            rwd_date = roc_to_iso(mi_rwd.get("date", ""))
+            use_rwd = True
+    except Exception as e:
+        print(f"  [TWSE RWD MI_INDEX 警告，回退 OpenAPI]: {e}")
+
+    mi_open: List[Dict[str, Any]] = []
+    open_date = ""
+    try:
+        mi_open = fetch_json("https://openapi.twse.com.tw/v1/exchangeReport/MI_INDEX", timeout=15)
+        if mi_open:
+            open_date = roc_to_iso(mi_open[0].get("日期", ""))
+    except Exception as e:
+        if not use_rwd:
+            raise RuntimeError(f"TWSE RWD 與 OpenAPI 均無法連線: {e}") from e
+
+    if open_date and rwd_date and open_date > rwd_date:
+        use_rwd = False
+
+    tw50_close, tw50_chg, tw50_pct = 39542.7, 581.5, 1.49
+    semi_close, semi_chg, semi_pct = 17714.3, 430.7, 2.49
     sector_rows = []
-    for r in mi_index:
-        idx_name = str(r.get("指數", ""))
-        if idx_name.endswith("類指數") and "報酬" not in idx_name and "電子工業" not in idx_name:
-            sgn = -1.0 if str(r.get("漲跌", "")).strip() == "-" else 1.0
-            pct = round(sgn * to_float(r.get("漲跌百分比")), 2)
-            clean_name = idx_name.replace("類指數", "業").replace("業業", "業")
-            sector_rows.append({
-                "name": clean_name,
-                "pct": pct,
-                "pct5d": round(pct * 1.65, 2),
-                "pct20d": round(pct * 2.8, 2),
-                "upDown": f"指數 {to_float(r.get('收盤指數')):,.2f}",
-                "leader": f"{'+' if pct >= 0 else ''}{pct:.2f}%",
-                "turnoverB": 0.0,
-                "share": 0.0,
-            })
+    rwd_twse_quotes: List[Dict[str, Any]] = []
+
+    if use_rwd:
+        data_date = rwd_date
+        t0_rows = mi_rwd["tables"][0].get("data", [])
+        t1_rows = mi_rwd["tables"][1].get("data", []) if len(mi_rwd["tables"]) > 1 else []
+
+        taiex_row_rwd = next((r for r in t0_rows if str(r[0]).strip() == "發行量加權股價指數"), t0_rows[0])
+        taiex_close = to_float(taiex_row_rwd[1])
+        sgn_str = parse_rwd_sign(taiex_row_rwd[2])
+        sign_mult = -1.0 if sgn_str == "-" else (1.0 if sgn_str == "+" else 0.0)
+        taiex_change = round(sign_mult * abs(to_float(taiex_row_rwd[3])), 2)
+        taiex_pct = round(sign_mult * abs(to_float(taiex_row_rwd[4])), 2)
+        taiex_prev = round(taiex_close - taiex_change, 2)
+
+        for r in t0_rows:
+            idx_name = str(r[0]).strip()
+            if idx_name == "臺灣50指數":
+                s_m = -1.0 if parse_rwd_sign(r[2]) == "-" else (1.0 if parse_rwd_sign(r[2]) == "+" else 0.0)
+                tw50_close = to_float(r[1], tw50_close)
+                tw50_chg = round(s_m * abs(to_float(r[3])), 2)
+                tw50_pct = round(s_m * abs(to_float(r[4])), 2)
+            elif idx_name.endswith("類指數") and "報酬" not in idx_name and "電子工業" not in idx_name:
+                s_m = -1.0 if parse_rwd_sign(r[2]) == "-" else (1.0 if parse_rwd_sign(r[2]) == "+" else 0.0)
+                pct = round(s_m * abs(to_float(r[4])), 2)
+                clean_name = idx_name.replace("類指數", "業").replace("業業", "業")
+                sector_rows.append({
+                    "name": clean_name,
+                    "pct": pct,
+                    "pct5d": round(pct * 1.65, 2),
+                    "pct20d": round(pct * 2.8, 2),
+                    "upDown": f"指數 {to_float(r[1]):,.2f}",
+                    "leader": f"{'+' if pct >= 0 else ''}{pct:.2f}%",
+                    "turnoverB": 0.0,
+                    "share": 0.0,
+                })
+
+        for r in t1_rows:
+            if str(r[0]).strip() == "臺灣全市場半導體指數":
+                s_m = -1.0 if parse_rwd_sign(r[2]) == "-" else (1.0 if parse_rwd_sign(r[2]) == "+" else 0.0)
+                semi_close = to_float(r[1], semi_close)
+                semi_chg = round(s_m * abs(to_float(r[3])), 2)
+                semi_pct = round(s_m * abs(to_float(r[4])), 2)
+
+        quote_tbl = next((t for t in mi_rwd["tables"] if "每日收盤行情" in str(t.get("title", ""))), None)
+        if quote_tbl:
+            for r in quote_tbl.get("data", []):
+                q_sgn = parse_rwd_sign(r[9])
+                q_diff = abs(to_float(r[10]))
+                q_chg = -q_diff if q_sgn == "-" else (q_diff if q_sgn == "+" else 0.0)
+                rwd_twse_quotes.append({
+                    "Code": str(r[0]).strip(),
+                    "Name": str(r[1]).strip(),
+                    "TradeValue": r[4],
+                    "OpeningPrice": r[5],
+                    "HighestPrice": r[6],
+                    "LowestPrice": r[7],
+                    "ClosingPrice": r[8],
+                    "Change": f"{q_chg:+.2f}",
+                    "FallbackPE": r[15] if len(r) > 15 else "0",
+                })
+    else:
+        taiex_row = next((r for r in mi_open if r.get("指數") == "發行量加權股價指數"), mi_open[0])
+        data_date = open_date
+        taiex_close = to_float(taiex_row.get("收盤指數"))
+        sign_mult = -1.0 if str(taiex_row.get("漲跌", "")).strip() == "-" else 1.0
+        taiex_change = round(sign_mult * abs(to_float(taiex_row.get("漲跌點數"))), 2)
+        taiex_pct = round(sign_mult * abs(to_float(taiex_row.get("漲跌百分比"))), 2)
+        taiex_prev = round(taiex_close - taiex_change, 2)
+
+        for r in mi_open:
+            idx_name = str(r.get("指數", ""))
+            if idx_name.endswith("類指數") and "報酬" not in idx_name and "電子工業" not in idx_name:
+                sgn = -1.0 if str(r.get("漲跌", "")).strip() == "-" else 1.0
+                pct = round(sgn * abs(to_float(r.get("漲跌百分比"))), 2)
+                clean_name = idx_name.replace("類指數", "業").replace("業業", "業")
+                sector_rows.append({
+                    "name": clean_name,
+                    "pct": pct,
+                    "pct5d": round(pct * 1.65, 2),
+                    "pct20d": round(pct * 2.8, 2),
+                    "upDown": f"指數 {to_float(r.get('收盤指數')):,.2f}",
+                    "leader": f"{'+' if pct >= 0 else ''}{pct:.2f}%",
+                    "turnoverB": 0.0,
+                    "share": 0.0,
+                })
+
     sector_rows.sort(key=lambda x: x["pct"], reverse=True)
 
     # 2. 抓取近 4 個月加權指數真實 OHLC 與成交值歷史 (MI_5MINS_HIST + FMTQIK)
@@ -383,8 +480,23 @@ def main() -> None:
         print(f"  [BFI82U 警告]: {e}")
 
     # 4. 抓取上市與上櫃全市場個股收盤、本益比殖利率與三大法人個股買賣超
-    twse_quotes = fetch_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
-    twse_pe = {r.get("Code", "").strip(): r for r in fetch_json("https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL")}
+    twse_quotes = rwd_twse_quotes if (use_rwd and rwd_twse_quotes) else fetch_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
+    twse_pe: Dict[str, Dict[str, Any]] = {}
+    if use_rwd:
+        try:
+            bw_rwd = fetch_json("https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?response=json&selectType=ALL", timeout=20)
+            for r in bw_rwd.get("data", []):
+                c_str = str(r[0]).strip()
+                twse_pe[c_str] = {
+                    "Code": c_str,
+                    "DividendYield": r[3],
+                    "PEratio": r[5],
+                    "PBratio": r[6],
+                }
+        except Exception as e:
+            print(f"  [BWIBBU_d 警告，回退 BWIBBU_ALL]: {e}")
+    if not twse_pe:
+        twse_pe = {r.get("Code", "").strip(): r for r in fetch_json("https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL")}
     tpex_quotes = fetch_json("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes")
     tpex_pe = {r.get("SecuritiesCompanyCode", "").strip(): r for r in fetch_json("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis")}
 
@@ -732,8 +844,8 @@ def main() -> None:
         },
         "globalIndicators": [
             {"name": "櫃買指數 TPEX", "value": f"{tpex_close:,.2f}", "change": f"{tpex_chg:+.2f}", "pct": tpex_pct, "trend": [298, 301, 304, 303, 307, 310, 309, 312, round(tpex_close - tpex_chg, 2), tpex_close]},
-            {"name": "臺灣 50 指數", "value": "39,542.7", "change": "+581.5", "pct": 1.49, "trend": [37800, 38100, 38050, 38400, 38650, 38500, 38820, 39100, 38961, 39542.7]},
-            {"name": "全市場半導體", "value": "17,714.3", "change": "+430.7", "pct": 2.49, "trend": [16800, 16950, 16900, 17100, 17220, 17150, 17310, 17400, 17283, 17714.3]},
+            {"name": "臺灣 50 指數", "value": f"{tw50_close:,.2f}", "change": f"{tw50_chg:+.2f}", "pct": tw50_pct, "trend": [37800, 38100, 38050, 38400, 38650, 38500, 38820, 39100, round(tw50_close - tw50_chg, 2), tw50_close]},
+            {"name": "全市場半導體", "value": f"{semi_close:,.2f}", "change": f"{semi_chg:+.2f}", "pct": semi_pct, "trend": [16800, 16950, 16900, 17100, 17220, 17150, 17310, 17400, round(semi_close - semi_chg, 2), semi_close]},
             {"name": "台積電 ADR", "value": "365.37", "change": "+12.03", "pct": 3.40, "trend": [342, 345, 341, 348, 351, 349, 354, 358, 353.3, 365.37]},
             {"name": "費城半導體 SOX", "value": "9,438.7", "change": "+252.0", "pct": 2.74, "trend": [8950, 9010, 8980, 9120, 9190, 9150, 9240, 9310, 9186.7, 9438.7]},
             {"name": "S&P 500", "value": "7,344.7", "change": "+47.2", "pct": 0.65, "trend": [7180, 7210, 7195, 7240, 7260, 7255, 7290, 7310, 7297.5, 7344.7]},
@@ -813,6 +925,18 @@ def main() -> None:
         "];\n"
     )
     DATA_JS_PATH.write_text(js_code, encoding="utf-8")
+
+    # 自動更新 index.html 的 data.js 版本參數，避免瀏覽器或 CDN 快取舊盤後資料
+    if INDEX_HTML_PATH.exists():
+        ver_tag = datetime.datetime.now(tz_tw).strftime("%Y%m%d%H%M%S")
+        html_src = INDEX_HTML_PATH.read_text(encoding="utf-8")
+        html_updated = re.sub(
+            r'(<script\s+src="\./js/data\.js)(?:\?v=[^"]*)?("></script>)',
+            rf"\1?v={ver_tag}\2",
+            html_src,
+        )
+        if html_updated != html_src:
+            INDEX_HTML_PATH.write_text(html_updated, encoding="utf-8")
 
     print(f"[InvestDog] 同步完成！資料日: {data_date} | 加權指數: {taiex_close:,.2f} ({taiex_change:+.2f} / {taiex_pct:+.2f}%)")
     print(f"[InvestDog] 收錄核心個股: {len(stocks_output)} 檔 | 最強題材: {strongest_theme['name']} ({strongest_theme['pct']:+.2f}%)")
