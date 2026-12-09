@@ -20,14 +20,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  sync-and-deploy:
+  # ── Job 1：抓取盤後資料、寫回儲存庫、打包網站 ──
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          ref: main
 
       - name: Setup Python 3.12
         uses: actions/setup-python@v7
@@ -35,18 +35,22 @@ jobs:
           python-version: "3.12"
 
       - name: Fetch latest TWSE & TPEx post-market data
-        continue-on-error: ${{ github.event_name == 'push' }}
+        # 證交所／櫃買 API 偶發逾時時不讓整個流程打叉，沿用上一版快照照常部署
+        continue-on-error: true
         run: |
-          python3 scripts/update_market_data.py || (sleep 5 && python3 scripts/update_market_data.py)
+          python3 scripts/update_market_data.py || (sleep 15 && python3 scripts/update_market_data.py)
 
       - name: Commit updated market snapshot if changed
         run: |
           git config user.name "InvestDog AutoBot"
           git config user.email "autobot@investdog.local"
-          git add index.html js/data.js data/market_snapshot.json
+          git add index.html js/data.js data/market_snapshot.json data/price_history.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(data): auto-sync TWSE/TPEx market data $(date -u +'%Y-%m-%d')"
-            git push origin HEAD:main || (git pull --rebase origin main && git push origin HEAD:main)
+            for i in 1 2 3; do
+              git push origin HEAD:main && break
+              git pull --rebase origin main
+            done
           fi
 
       - name: Configure GitHub Pages
@@ -59,20 +63,14 @@ jobs:
         with:
           path: "."
 
-      - name: Wait for artifact indexing propagation
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          for i in 1 2 3 4 5 6; do
-            sleep 3
-            COUNT=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '.artifacts | map(select(.name == "github-pages")) | length' 2>/dev/null || echo "0")
-            echo "Artifact indexing check $i: count=$COUNT"
-            if [ "$COUNT" -ge 1 ]; then
-              sleep 3
-              break
-            fi
-          done
-
+  # ── Job 2：部署（獨立 Job，確保 artifact 已完成索引，根治 "No artifacts named github-pages"） ──
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         continue-on-error: true
@@ -80,7 +78,7 @@ jobs:
 
       - name: Pause before retry if transient Pages API lag occurred
         if: steps.deployment.outcome == 'failure'
-        run: sleep 10
+        run: sleep 20
 
       - name: Retry Deploy to GitHub Pages
         id: deployment_retry

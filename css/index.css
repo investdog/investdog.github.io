@@ -1118,3 +1118,212 @@ button, input, select, textarea {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
+
+/* ==========================================================================
+   v2 Enhancements: Full-Market Pagination, Long/Short Screener, News & Deep Notes
+   ========================================================================== */
+.pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 14px;
+  margin-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+
+.page-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.page-btn {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-2);
+  color: var(--ink-secondary);
+  border-radius: var(--radius-sm);
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.page-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+  background: var(--bg-surface-3);
+}
+
+.page-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #141417;
+  font-weight: 700;
+}
+
+.page-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.sortable-th {
+  cursor: pointer;
+  transition: color 0.14s ease;
+}
+
+.sortable-th:hover {
+  color: var(--ink-primary);
+}
+
+/* Long (Red) vs Short (Green) Screener Presets & Factor Highlights */
+.preset-pill {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-2);
+  color: var(--ink-secondary);
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.preset-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.preset-pill.bull {
+  background: var(--up-bg);
+  color: var(--up-text);
+  border-color: rgba(242, 100, 100, 0.28);
+}
+
+.preset-pill.bear {
+  background: var(--down-bg);
+  color: var(--down-text);
+  border-color: rgba(56, 184, 124, 0.28);
+}
+
+.preset-pill.value {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-color: rgba(240, 138, 36, 0.28);
+}
+
+.rule-item.selected-bull {
+  background: var(--up-bg);
+  border-color: rgba(242, 100, 100, 0.35);
+  color: var(--up-text);
+  font-weight: 600;
+}
+
+.rule-item.selected-bear {
+  background: var(--down-bg);
+  border-color: rgba(56, 184, 124, 0.35);
+  color: var(--down-text);
+  font-weight: 600;
+}
+
+/* Supply Chain Deep Roadmap & Margin/Moat Boxes */
+.roadmap-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.roadmap-step {
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 13px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chain-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--border-subtle);
+}
+
+/* Live News & Official MOPS Cards */
+.news-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.news-card {
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.news-card:hover {
+  border-color: var(--border-strong);
+}
+
+.news-badge-mops {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.news-badge-media {
+  background: var(--bg-surface-3);
+  color: var(--ink-secondary);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* Long-Form Deep Research Typography */
+.note-body-formatted {
+  color: var(--ink-secondary);
+  font-size: 14px;
+  line-height: 1.78;
+}
+
+.note-sec-title {
+  color: var(--ink-primary);
+  font-weight: 700;
+  font-size: 14.5px;
+  margin: 14px 0 6px;
+  padding-left: 9px;
+  border-left: 3px solid var(--accent);
+}
+
+.ma-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+@media (max-width: 900px) {
+  .roadmap-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ma-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
