@@ -1,4 +1,5 @@
 name: InvestDog Auto Sync TWSE/TPEx & Deploy Pages
+
 on:
   push:
     branches: ["main"]
@@ -7,14 +8,17 @@ on:
     # 台灣時間週一至週五 15:15 與 17:15 自動抓取證交所與櫃買中心盤後資料並重新部署
     - cron: "15 7 * * 1-5"
     - cron: "15 9 * * 1-5"
+
 permissions:
   actions: read
   contents: write
   pages: write
   id-token: write
+
 concurrency:
   group: "investdog-pages"
   cancel-in-progress: false
+
 jobs:
   sync-and-deploy:
     runs-on: ubuntu-latest
@@ -24,14 +28,17 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+
       - name: Setup Python 3.12
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+
       - name: Fetch latest TWSE & TPEx post-market data
         continue-on-error: ${{ github.event_name == 'push' }}
         run: |
           python3 scripts/update_market_data.py || (sleep 5 && python3 scripts/update_market_data.py)
+
       - name: Commit updated market snapshot if changed
         run: |
           git config user.name "InvestDog AutoBot"
@@ -41,14 +48,17 @@ jobs:
             git commit -m "chore(data): auto-sync TWSE/TPEx market data $(date -u +'%Y-%m-%d')"
             git push origin HEAD:main || (git pull --rebase origin main && git push origin HEAD:main)
           fi
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
         with:
           enablement: true
+
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v5
         with:
           path: "."
+
       - name: Wait for artifact indexing propagation
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -62,13 +72,16 @@ jobs:
               break
             fi
           done
+
       - name: Deploy to GitHub Pages
         id: deployment
         continue-on-error: true
         uses: actions/deploy-pages@v5
+
       - name: Pause before retry if transient Pages API lag occurred
         if: steps.deployment.outcome == 'failure'
         run: sleep 10
+
       - name: Retry Deploy to GitHub Pages
         id: deployment_retry
         if: steps.deployment.outcome == 'failure'
