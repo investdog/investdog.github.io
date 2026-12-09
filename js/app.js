@@ -247,6 +247,9 @@
     } else {
       document.documentElement.removeAttribute('data-theme');
     }
+    document.querySelectorAll('meta[name="theme-color"]').forEach(meta => {
+      meta.setAttribute('content', state.theme === 'light' ? '#f4f4f6' : '#141417');
+    });
     const btn = document.getElementById('theme-toggle-btn');
     if (btn) {
       btn.innerHTML = state.theme === 'light'
@@ -901,9 +904,14 @@
     renderFrame();
 
     const readout = document.getElementById('kline-readout');
-    canvas.onmousemove = (ev) => {
+    const isTouch = window.matchMedia('(hover: none)').matches;
+    const idleText = isTouch
+      ? '手指點按或左右滑動圖表，可檢視證交所每日真實開高低收、MA5 / MA20 與成交值'
+      : '移動滑鼠至圖表可檢視證交所每日真實開高低收、MA5 / MA20 與成交值';
+    if (readout) readout.textContent = idleText;
+    const showAt = (clientX) => {
       const r = canvas.getBoundingClientRect();
-      const idx = Math.floor((ev.clientX - r.left - padL) / xStep);
+      const idx = Math.floor((clientX - r.left - padL) / xStep);
       if (idx >= 0 && idx < series.length) {
         renderFrame(idx);
         const d = series[idx];
@@ -913,10 +921,14 @@
         }
       }
     };
+    canvas.onmousemove = (ev) => showAt(ev.clientX);
     canvas.onmouseleave = () => {
       renderFrame(-1);
-      if (readout) readout.textContent = '移動滑鼠至圖表可檢視證交所每日真實開高低收、MA5 / MA20 與成交值';
+      if (readout) readout.textContent = idleText;
     };
+    canvas.style.touchAction = 'pan-y';
+    canvas.ontouchstart = (ev) => { if (ev.touches[0]) showAt(ev.touches[0].clientX); };
+    canvas.ontouchmove = (ev) => { if (ev.touches[0]) showAt(ev.touches[0].clientX); };
   }
 
   function renderHeatmapView() {
@@ -1728,7 +1740,7 @@
           <span class="card-meta">符合：<strong class="num">${filtered.length}</strong> 則</span>
         </div>
 
-        <div class="filter-row" style="margin-bottom:16px">
+        <div class="filter-row chip-scroll" style="margin-bottom:16px">
           <button class="seg-btn ${state.newsTheme === '全部' ? 'active' : ''}" data-ntheme="全部">全部題材</button>
           ${D.themes.map(t => `
             <button class="seg-btn ${state.newsTheme === t.slug ? 'active' : ''}" data-ntheme="${t.slug}">${escHtml(t.name.split('（')[0].split(' ')[0])}</button>
