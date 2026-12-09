@@ -1,6 +1,6 @@
 {
   "DATA_DATE": "2026-12-09",
-  "SYNCED_AT": "2026-12-09 21:59:29 CST",
+  "SYNCED_AT": "2026-12-09 22:08:07 CST",
   "SOURCE": "TWSE 證交所 & TPEx 櫃買中心官方 OpenAPI",
   "marketSummary": {
     "date": "2026-12-09",
@@ -1454,7 +1454,7 @@
       "sector": "半導體業",
       "close": 3115.0,
       "pct": 5.59,
-      "pct5d": 8.26,
+      "pct5d": 9.76,
       "pct20d": 16.9,
       "mcapB": 786,
       "turnoverB": 43.67,
@@ -1464,8 +1464,8 @@
       "roe": 48.2,
       "yield": 0.66,
       "revYoY": 31.5,
-      "foreignNet": 0,
-      "trustNet": 0,
+      "foreignNet": 355,
+      "trustNet": -29,
       "ma20Above": true,
       "ma60Above": true,
       "themes": [
@@ -1660,7 +1660,7 @@
       "sector": "電子零組件",
       "close": 651.0,
       "pct": -6.06,
-      "pct5d": -9.79,
+      "pct5d": -8.29,
       "pct20d": -11.65,
       "mcapB": 1702,
       "turnoverB": 94.58,
@@ -1670,15 +1670,15 @@
       "roe": 22.5,
       "yield": 1.15,
       "revYoY": 33.7,
-      "foreignNet": 0,
-      "trustNet": 0,
+      "foreignNet": 3181,
+      "trustNet": -436,
       "ma20Above": false,
       "ma60Above": false,
       "themes": [
         "ccl-ic-substrate"
       ],
       "signals": [
-        "盤面核心"
+        "外資大買"
       ],
       "memo": "800G / 1.6T 交換器高階低損耗 CCL 出貨比重持續攀升，新廠產能順利開出。",
       "spark20d": [
@@ -1721,8 +1721,8 @@
       "roe": 29.4,
       "yield": 3.19,
       "revYoY": 46.2,
-      "foreignNet": 0,
-      "trustNet": 0,
+      "foreignNet": 80,
+      "trustNet": -100,
       "ma20Above": true,
       "ma60Above": true,
       "themes": [
@@ -1772,8 +1772,8 @@
       "roe": 27.8,
       "yield": 1.58,
       "revYoY": 52.8,
-      "foreignNet": 0,
-      "trustNet": 0,
+      "foreignNet": -173,
+      "trustNet": 153,
       "ma20Above": false,
       "ma60Above": true,
       "themes": [
@@ -1968,7 +1968,7 @@
       "sector": "半導體業",
       "close": 4020.0,
       "pct": -4.85,
-      "pct5d": -7.92,
+      "pct5d": -6.42,
       "pct20d": -8.68,
       "mcapB": 773,
       "turnoverB": 42.92,
@@ -1978,8 +1978,8 @@
       "roe": 26.9,
       "yield": 0.55,
       "revYoY": 39.2,
-      "foreignNet": 0,
-      "trustNet": 0,
+      "foreignNet": 177,
+      "trustNet": -4,
       "ma20Above": false,
       "ma60Above": false,
       "themes": [
@@ -2082,7 +2082,7 @@
       "roe": 11.5,
       "yield": 0.0,
       "revYoY": 29.1,
-      "foreignNet": 0,
+      "foreignNet": -215,
       "trustNet": 0,
       "ma20Above": true,
       "ma60Above": true,
@@ -2133,8 +2133,8 @@
       "roe": 14.8,
       "yield": 0.24,
       "revYoY": 47.5,
-      "foreignNet": 0,
-      "trustNet": 0,
+      "foreignNet": -402,
+      "trustNet": 224,
       "ma20Above": true,
       "ma60Above": true,
       "themes": [
@@ -2225,7 +2225,7 @@
       "sector": "其他電子業",
       "close": 885.0,
       "pct": 3.03,
-      "pct5d": 4.3,
+      "pct5d": 5.8,
       "pct20d": 10.62,
       "mcapB": 641,
       "turnoverB": 35.62,
@@ -2235,7 +2235,7 @@
       "roe": 25.4,
       "yield": 1.35,
       "revYoY": 31.2,
-      "foreignNet": 0,
+      "foreignNet": 367,
       "trustNet": 0,
       "ma20Above": true,
       "ma60Above": true,
@@ -2444,8 +2444,8 @@
       "roe": 18.4,
       "yield": 6.37,
       "revYoY": 19.8,
-      "foreignNet": 0,
-      "trustNet": 0,
+      "foreignNet": -313,
+      "trustNet": -1,
       "ma20Above": false,
       "ma60Above": false,
       "themes": [
@@ -2859,13 +2859,13 @@
       "roe": 18.5,
       "yield": 0.36,
       "revYoY": 20.0,
-      "foreignNet": 0,
-      "trustNet": 0,
+      "foreignNet": -4896,
+      "trustNet": 3635,
       "ma20Above": false,
       "ma60Above": false,
       "themes": [],
       "signals": [
-        "盤面核心"
+        "投信認養"
       ],
       "memo": "當日盤面高成交值人氣焦點個股，由 InvestDog 自動化引擎即時納入追蹤。",
       "spark20d": [
@@ -3137,13 +3137,13 @@
         }
       },
       "pct": -2.31,
-      "pct5d": -3.73,
+      "pct5d": -3.48,
       "pct20d": -3.26,
       "turnoverB": 1080.6,
       "volRatio": 1.5,
       "vs0050": {
         "d5": [
-          -3.73,
+          -3.48,
           -1.32
         ],
         "d20": [
@@ -3194,13 +3194,13 @@
         }
       },
       "pct": -1.07,
-      "pct5d": -1.84,
+      "pct5d": -1.63,
       "pct20d": 0.24,
       "turnoverB": 1097.4,
       "volRatio": 1.47,
       "vs0050": {
         "d5": [
-          -1.84,
+          -1.63,
           -1.32
         ],
         "d20": [
@@ -3249,13 +3249,13 @@
         }
       },
       "pct": -2.01,
-      "pct5d": -2.52,
+      "pct5d": -2.27,
       "pct20d": -2.52,
       "turnoverB": 611.4,
       "volRatio": 1.49,
       "vs0050": {
         "d5": [
-          -2.52,
+          -2.27,
           -1.32
         ],
         "d20": [
@@ -3303,13 +3303,13 @@
         }
       },
       "pct": 0.6,
-      "pct5d": 0.82,
+      "pct5d": 1.12,
       "pct20d": 3.7,
       "turnoverB": 1295.9,
       "volRatio": 1.82,
       "vs0050": {
         "d5": [
-          0.82,
+          1.12,
           -1.32
         ],
         "d20": [
@@ -3358,13 +3358,13 @@
         }
       },
       "pct": -0.7,
-      "pct5d": -0.73,
+      "pct5d": -0.48,
       "pct20d": 0.69,
       "turnoverB": 329.5,
       "volRatio": 1.4,
       "vs0050": {
         "d5": [
-          -0.73,
+          -0.48,
           -1.32
         ],
         "d20": [
