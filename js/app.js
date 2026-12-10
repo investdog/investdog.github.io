@@ -52,6 +52,7 @@
     screenerSort: 'turnover_desc',
     screenerCols: 'tech',
     screenerPage: 1,
+    screenerMobileRulesOpen: false,
     // 即時新聞與重訊狀態
     newsKind: 'all',
     newsTheme: '全部',
@@ -597,7 +598,7 @@
             <button class="seg-btn" data-goto-allstocks="1">全市場總表 ›</button>
           </div>
           <div class="table-wrap">
-            <table class="data-table">
+            <table class="data-table sticky-stock">
               <thead><tr><th>#</th><th>個股</th><th class="right">收盤</th><th class="right">漲跌幅</th><th>均線趨勢</th><th class="right">真實20日走勢</th></tr></thead>
               <tbody>
                 ${topMcap.map((s, idx) => `
@@ -621,7 +622,7 @@
             <button class="seg-btn" data-goto-movers="1">多空強弱榜 ›</button>
           </div>
           <div class="table-wrap">
-            <table class="data-table">
+            <table class="data-table sticky-stock">
               <thead><tr><th>#</th><th>個股</th><th class="right">收盤</th><th class="right">漲跌幅</th><th class="right">成交值</th><th class="right">外資 / 投信</th></tr></thead>
               <tbody>
                 ${topTurn.map((s, idx) => `
@@ -732,7 +733,7 @@
         </div>
 
         <div class="table-wrap">
-          <table class="data-table">
+          <table class="data-table sticky-stock">
             <thead>
               <tr>
                 <th>自選</th>
@@ -1065,7 +1066,7 @@
         </div>
 
         <div class="table-wrap">
-          <table class="data-table">
+          <table class="data-table sticky-stock">
             <thead>
               <tr>
                 <th>關注</th>
@@ -1414,7 +1415,7 @@
           <span class="card-meta">點擊任一個股檢視四線均線、融資融券與專屬定位</span>
         </div>
         <div class="table-wrap">
-          <table class="data-table">
+          <table class="data-table sticky-stock">
             <thead>
               <tr>
                 <th>自選</th>
@@ -1541,15 +1542,15 @@
         <p class="page-subtitle">結合 60 日真實四線均線（多頭排列／空頭排列／均線糾結突破與破位）、RSI14、月線乖離、三大法人、融資融券軋空／殺融資與 MOPS 實質營收營益率。</p>
       </div>
 
-      <div class="card" style="margin-bottom:16px;padding:15px 18px">
-        <div style="display:flex;flex-direction:column;gap:10px">
-          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+      <div class="card" style="margin-bottom:14px;padding:14px 18px">
+        <div style="display:flex;flex-direction:column;gap:9px">
+          <div class="chip-scroll" style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
             <span style="font-size:12px;color:var(--up-text);font-weight:700">▲ 多頭趨勢策略：</span>
             ${D.screenerPresets.map((p, idx) => p.group === 'bull'
               ? `<button class="preset-pill bull" data-preset="${idx}">${escHtml(p.name)}</button>` : ''
             ).join('')}
           </div>
-          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+          <div class="chip-scroll" style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
             <span style="font-size:12px;color:var(--down-text);font-weight:700">▼ 空頭破底／避險策略：</span>
             ${D.screenerPresets.map((p, idx) => p.group === 'bear'
               ? `<button class="preset-pill bear" data-preset="${idx}">${escHtml(p.name)}</button>` : ''
@@ -1562,8 +1563,13 @@
         </div>
       </div>
 
+      <button type="button" class="mobile-rules-toggle" data-toggle-mobile-rules="1" aria-expanded="${state.screenerMobileRulesOpen}">
+        <span>⚙ 自訂 ${D.screenerRules.length} 項多空選股因子（已選 <strong class="num" style="color:var(--accent)">${state.screenerSelected.length}</strong> 項）</span>
+        <span>${state.screenerMobileRulesOpen ? '收合 ▲' : '展開 ▾'}</span>
+      </button>
+
       <div class="screener-layout">
-        <aside class="card">
+        <aside class="card screener-rules-card ${state.screenerMobileRulesOpen ? 'mobile-open' : ''}">
           <div class="card-header" style="margin-bottom:8px">
             <h2 class="card-title">選股因子庫（${D.screenerRules.length}）</h2>
             <button class="seg-btn" data-clear-rules="1">清空條件</button>
@@ -1643,7 +1649,7 @@
           </div>
 
           <div class="table-wrap">
-            <table class="data-table">
+            <table class="data-table sticky-stock">
               <thead>
                 <tr>
                   <th>自選</th>
@@ -1768,8 +1774,8 @@
       </div>
 
       <div class="grid-main-side">
-        <div style="display:flex;flex-direction:column;gap:16px">
-          <div class="filter-row">
+        <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+          <div class="filter-row chip-scroll">
             <button class="seg-btn ${state.noteFilter === '全部' ? 'active' : ''}" data-nfilter="全部">全部深度報告 (${state.customNotes.length + D.initialNotes.length})</button>
             ${D.themes.map(t => `
               <button class="seg-btn ${state.noteFilter === t.slug ? 'active' : ''}" data-nfilter="${t.slug}">${escHtml(t.name.split('（')[0])}</button>
@@ -1863,7 +1869,7 @@
         ${myStocks.length === 0
           ? `<p style="color:var(--ink-muted);margin:0">尚未加入自選股，點擊任一表格的「★」即可加入追蹤。</p>`
           : `<div class="table-wrap">
-              <table class="data-table">
+              <table class="data-table sticky-stock">
                 <thead>
                   <tr>
                     <th>移除</th>
@@ -2207,6 +2213,9 @@
 
     // 多空量化選股綁定
     bindInputKeepFocus(root, '#screener-search-input', val => { state.screenerQuery = val; state.screenerPage = 1; });
+    root.querySelectorAll('[data-toggle-mobile-rules]').forEach(el => {
+      el.addEventListener('click', () => { state.screenerMobileRulesOpen = !state.screenerMobileRulesOpen; renderApp(); });
+    });
     root.querySelectorAll('[data-sruletab]').forEach(el => {
       el.addEventListener('click', () => { state.screenerRuleTab = el.dataset.sruletab; renderApp(); });
     });

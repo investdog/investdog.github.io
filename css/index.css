@@ -1364,8 +1364,9 @@ body {
   padding-right: max(20px, var(--safe-right));
 }
 
-/* Bottom tab bar hidden by default (desktop / tablet) */
-.mobile-tabbar {
+/* Bottom tab bar & mobile factor-drawer toggle hidden by default (desktop / tablet) */
+.mobile-tabbar,
+.mobile-rules-toggle {
   display: none;
 }
 
@@ -1597,9 +1598,14 @@ body {
     flex-wrap: nowrap !important;
     overflow-x: auto;
     scrollbar-width: none;
+    max-width: 100%;
+    padding-bottom: 2px;
+  }
+  .card .chip-scroll {
     margin-left: -14px;
     margin-right: -14px;
     padding: 0 14px 2px;
+    max-width: calc(100% + 28px);
   }
   .chip-scroll::-webkit-scrollbar { display: none; }
   .chip-scroll > * {
@@ -1612,12 +1618,19 @@ body {
   .filter-toolbar,
   .filter-row {
     gap: 8px;
+    width: 100%;
   }
   .filter-toolbar > *,
   .filter-row > *,
   .card-header > * {
     min-width: 0;
     max-width: 100%;
+  }
+  .filter-row input[type="search"].input-field,
+  .filter-toolbar > input[type="search"].input-field {
+    flex: 1 1 100%;
+    width: 100% !important;
+    min-width: 0 !important;
   }
   .preset-pill {
     padding: 7px 12px;
@@ -1638,7 +1651,7 @@ body {
     font-size: 16px;
   }
 
-  /* Tables: tighter cells + frozen first column while swiping */
+  /* Tables: tighter cells + frozen stock name column while swiping */
   .data-table {
     font-size: 12.5px;
   }
@@ -1653,6 +1666,27 @@ body {
     z-index: 1;
     background: var(--bg-elevated);
     box-shadow: 1px 0 0 var(--border-subtle);
+  }
+  .data-table.sticky-stock th:first-child,
+  .data-table.sticky-stock td:first-child {
+    width: 34px;
+    min-width: 34px;
+    max-width: 34px;
+    padding-left: 6px;
+    padding-right: 4px;
+    text-align: center;
+    box-shadow: none;
+  }
+  .data-table.sticky-stock th:nth-child(2),
+  .data-table.sticky-stock td:nth-child(2) {
+    position: sticky;
+    left: 34px;
+    z-index: 1;
+    background: var(--bg-elevated);
+    box-shadow: 1px 0 0 var(--border-subtle);
+    max-width: 132px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .table-wrap {
     margin: 0 -14px;
@@ -1698,7 +1732,25 @@ body {
     flex-wrap: wrap;
   }
 
-  /* Screener: factor list shouldn't push results off-screen */
+  /* Screener: collapsible factor drawer so matched stocks appear immediately */
+  .mobile-rules-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 11px 14px;
+    margin-bottom: 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+    color: var(--ink-primary);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .screener-rules-card:not(.mobile-open) {
+    display: none;
+  }
   .screener-layout > aside > div[style*="max-height"] {
     max-height: 46vh !important;
   }
