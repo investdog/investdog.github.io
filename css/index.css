@@ -1487,12 +1487,8 @@ body {
 
   /* Sub-nav: horizontally swipeable pills, stamp on its own line */
   .subnav-bar {
-    position: sticky;
-    top: calc(54px + var(--safe-top));
-    z-index: 45;
-    background: var(--topbar-bg);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    position: relative;
+    background: var(--bg-elevated);
   }
   .subnav-inner {
     padding: 6px 0 6px;
@@ -1850,7 +1846,7 @@ body {
   /* ---- Bottom tab bar ---- */
   .mobile-tabbar {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
     position: fixed;
     left: 0;
     right: 0;
@@ -1868,15 +1864,15 @@ body {
     padding: 0;
     flex-direction: column;
     justify-content: center;
-    gap: 3px;
+    gap: 2px;
     font-size: 10.5px;
     font-weight: 500;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.01em;
     color: var(--ink-muted);
   }
   .mobile-tabbar .tabbar-item svg {
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.7;
@@ -1931,5 +1927,477 @@ body {
   .modal-backdrop.open .modal-panel,
   .assistant-drawer.open {
     animation: none;
+  }
+}
+
+/* ==========================================================================
+   Real-Time Intraday Live Board, Tick Flash, Bull/Bear Gauge & 5-Level Order Book
+   ========================================================================== */
+.live-nav-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--up-text);
+  box-shadow: 0 0 8px var(--up-text);
+  animation: live-pulse 1.8s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+@keyframes live-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.42; transform: scale(0.82); }
+}
+
+/* Persistent Sticky Live Index & Bull/Bear Strip */
+.live-strip {
+  position: sticky;
+  top: calc(62px + var(--safe-top));
+  z-index: 48;
+  background: var(--topbar-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.live-strip-inner {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 6px max(20px, var(--safe-left));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+.live-strip-inner::-webkit-scrollbar { display: none; }
+
+.live-strip-left,
+.live-strip-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.live-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-secondary);
+}
+
+.live-status-pill.is-live {
+  background: var(--up-bg);
+  border-color: rgba(242, 100, 100, 0.36);
+  color: var(--up-text);
+}
+
+.live-status-pill.is-paused {
+  background: var(--accent-soft);
+  border-color: rgba(240, 138, 36, 0.34);
+  color: var(--accent-ink);
+}
+
+.live-idx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.live-idx-chip:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-surface-3);
+}
+
+.live-idx-label {
+  color: var(--ink-muted);
+  font-weight: 600;
+  font-size: 11.5px;
+}
+
+.live-bb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.mini-tug {
+  width: 48px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--down-text);
+  overflow: hidden;
+  display: inline-flex;
+}
+
+.mini-tug-bull {
+  height: 100%;
+  background: var(--up-text);
+  transition: width 0.35s ease;
+}
+
+.live-freq-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  padding: 2px;
+}
+
+.live-freq-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.live-freq-btn:hover {
+  color: var(--ink-primary);
+}
+
+.live-freq-btn.active {
+  background: var(--accent);
+  color: #141417;
+}
+
+/* Price Tick Red / Green Flash Animations */
+@keyframes tickFlashUp {
+  0% { background-color: rgba(242, 100, 100, 0.44); box-shadow: 0 0 0 2px rgba(242, 100, 100, 0.25); }
+  100% { background-color: transparent; box-shadow: none; }
+}
+
+@keyframes tickFlashDown {
+  0% { background-color: rgba(56, 184, 124, 0.44); box-shadow: 0 0 0 2px rgba(56, 184, 124, 0.25); }
+  100% { background-color: transparent; box-shadow: none; }
+}
+
+.tick-flash-up {
+  animation: tickFlashUp 1.05s cubic-bezier(0.16, 1, 0.3, 1);
+  border-radius: 5px;
+}
+
+.tick-flash-down {
+  animation: tickFlashDown 1.05s cubic-bezier(0.16, 1, 0.3, 1);
+  border-radius: 5px;
+}
+
+/* Limit-Up / Limit-Down Solid Badges (Taiwan Market Red=LimitUp, Green=LimitDown) */
+.badge-limit-up {
+  background: #d92d2d;
+  color: #ffffff !important;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-weight: 700;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.badge-limit-down {
+  background: #0f8a52;
+  color: #ffffff !important;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-weight: 700;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+/* Multi-Factor Bull/Bear Radar & Tug-of-War Bars */
+.bb-score-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  margin-bottom: 12px;
+}
+
+.bb-score-num {
+  font-family: var(--font-mono);
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.bb-meter-track {
+  position: relative;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, var(--down-text) 0%, #71717a 50%, var(--up-text) 100%);
+  margin: 8px 0 14px;
+}
+
+.bb-meter-needle {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ink-primary);
+  border: 2.5px solid var(--bg-elevated);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+  transition: left 0.35s ease;
+}
+
+.tug-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tug-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tug-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  gap: 6px;
+}
+
+.tug-track {
+  display: flex;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: var(--bg-surface-3);
+  gap: 2px;
+}
+
+.tug-seg-bull {
+  background: var(--up-text);
+  transition: width 0.35s ease;
+}
+
+.tug-seg-flat {
+  background: var(--flat-text);
+  transition: width 0.35s ease;
+}
+
+.tug-seg-bear {
+  background: var(--down-text);
+  transition: width 0.35s ease;
+}
+
+/* Per-Stock Bull/Bear Strength Pill + Mini Bar */
+.strength-cell {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 88px;
+}
+
+.strength-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.strength-mini-track {
+  width: 78px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--bg-surface-3);
+  overflow: hidden;
+}
+
+.strength-mini-fill {
+  height: 100%;
+  border-radius: 99px;
+  transition: width 0.3s ease;
+}
+
+/* Intraday High-Low Position Bar */
+.day-range-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 96px;
+}
+
+.day-range-track {
+  position: relative;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--bg-surface-3);
+}
+
+.day-range-dot {
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid var(--bg-elevated);
+}
+
+/* Live Recomputed 20 Supply-Chain Grid */
+.live-themes-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.live-theme-card {
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 7px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.live-theme-card:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-surface-3);
+}
+
+.live-theme-card.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* 5-Level Bid / Ask Order Book (Individual Stock Modal) */
+.live-modal-box {
+  margin: 0 0 14px;
+  padding: 13px 15px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+}
+
+.orderbook-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.ob-side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ob-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--ink-muted);
+  padding: 0 6px 3px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ob-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 7px;
+  border-radius: 5px;
+  font-size: 12.5px;
+  overflow: hidden;
+}
+
+.ob-fill-bid {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  background: rgba(242, 100, 100, 0.16);
+  pointer-events: none;
+  transition: width 0.25s ease;
+}
+
+.ob-fill-ask {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: rgba(56, 184, 124, 0.16);
+  pointer-events: none;
+  transition: width 0.25s ease;
+}
+
+.ob-row > span {
+  position: relative;
+  z-index: 1;
+}
+
+@media (max-width: 1024px) {
+  .live-themes-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .live-strip {
+    top: calc(54px + var(--safe-top));
+  }
+  .live-strip-inner {
+    padding: 5px max(12px, var(--safe-left));
+    gap: 7px;
+  }
+  .live-themes-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .orderbook-cols {
+    gap: 6px;
+  }
+  .ob-row {
+    font-size: 12px;
+    padding: 4px 5px;
+  }
+  .bb-score-num {
+    font-size: 26px;
   }
 }

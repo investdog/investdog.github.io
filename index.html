@@ -26,7 +26,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./css/index.css?v=20261209m2" />
+  <link rel="stylesheet" href="./css/index.css?v=20261210live1" />
 </head>
 <body>
   <!-- Sticky Top Navigation -->
@@ -41,6 +41,7 @@
       </a>
 
       <nav class="primary-nav" aria-label="主要功能導覽">
+        <button id="nav-live" class="nav-tab" data-section="live"><span class="live-nav-dot" aria-hidden="true"></span>即時</button>
         <button id="nav-focus" class="nav-tab active" data-section="focus">焦點</button>
         <button id="nav-themes" class="nav-tab" data-section="themes">產業</button>
         <button id="nav-screener" class="nav-tab" data-section="screener">選股</button>
@@ -59,6 +60,9 @@
       </div>
     </div>
   </header>
+
+  <!-- Persistent Real-Time TAIEX / TPEx & Multi-Factor Bull/Bear Strip -->
+  <div id="live-ticker-strip" class="live-strip" aria-label="即時大盤指數與多空強弱條"></div>
 
   <!-- Sub-Navigation & Live Sync Timestamp Strip -->
   <div class="subnav-bar">
@@ -133,6 +137,10 @@
 
   <!-- Mobile Bottom Tab Bar (phones only, shown via CSS) -->
   <nav class="mobile-tabbar" aria-label="手機底部導覽">
+    <button id="tab-live" class="nav-tab tabbar-item" data-section="live" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l2.5-6 4 12 3-8 2 2H22"/></svg>
+      <span>即時</span>
+    </button>
     <button id="tab-focus" class="nav-tab tabbar-item active" data-section="focus" type="button">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-5 4 4 8-9"/><path d="M14 7h6v6"/></svg>
       <span>焦點</span>
@@ -160,7 +168,8 @@
   </nav>
 
   <script src="./js/data.js?v=20261210095321"></script>
-  <script src="./js/app.js?v=20261209m2"></script>
+  <script src="./js/live.js?v=20261210live1"></script>
+  <script src="./js/app.js?v=20261210live1"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

@@ -283,7 +283,9 @@
     if (!subEl) return;
 
     let pillsHtml = '';
-    if (state.section === 'focus') {
+    if (state.section === 'live') {
+      pillsHtml = `<span class="sub-pill active">盤中即時股價跳動・多空強弱雷達・20 大供應鏈即時重算・最佳五檔明細</span>`;
+    } else if (state.section === 'focus') {
       const tabs = [
         { id: 'market', label: '大盤總覽' },
         { id: 'allstocks', label: `全市場個股總表 (${D.stocks.length.toLocaleString()})` },
@@ -412,8 +414,8 @@
 
       <section class="kpi-grid" aria-label="大盤核心指標">
         <div class="kpi-tile">
-          <div class="kpi-label"><span>加權指數 TAIEX</span><span class="${badgeClass(m.pct)} num">${fmtPct(m.pct)}</span></div>
-          <div class="kpi-value num ${dirClass(m.change)}">${m.index.toLocaleString()}</div>
+          <div class="kpi-label"><span>加權指數 TAIEX</span><span class="${badgeClass(m.pct)} num" data-live-kpi-taiex-pct="1">${fmtPct(m.pct)}</span></div>
+          <div class="kpi-value num ${dirClass(m.change)}" data-live-kpi-taiex="1">${m.index.toLocaleString()}</div>
           <div class="kpi-foot"><span>漲跌 <strong class="num ${dirClass(m.change)}">${chgSign}${m.change}</strong></span><span class="num">高 ${m.high.toLocaleString()} / 低 ${m.low.toLocaleString()}</span></div>
         </div>
         <div class="kpi-tile">
@@ -1925,7 +1927,7 @@
             <h2 style="margin:4px 0;font-size:22px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
               <span>${escHtml(s.name)}</span>
               <span class="stock-ticker" style="font-size:16px">${s.ticker}</span>
-              ${trendBadgeHtml(s.trendState)}
+              <span id="modal-live-trend">${trendBadgeHtml(s.trendState)}</span>
             </h2>
           </div>
           <div style="display:flex;align-items:center;gap:8px">
@@ -1937,8 +1939,8 @@
         </div>
 
         <div style="display:flex;align-items:baseline;gap:14px;margin:10px 0 14px;flex-wrap:wrap">
-          <span class="num ${dirClass(s.pct)}" style="font-size:28px;font-weight:800">${s.close.toLocaleString()}</span>
-          <span class="${badgeClass(s.pct)} num" style="font-size:14px">${fmtPct(s.pct)}</span>
+          <span id="modal-live-price" class="num ${dirClass(s.pct)}" style="font-size:28px;font-weight:800">${s.close.toLocaleString()}</span>
+          <span id="modal-live-pct"><span class="${badgeClass(s.pct)} num" style="font-size:14px">${fmtPct(s.pct)}</span></span>
           <span style="font-size:12px;color:var(--ink-muted)">
             5日 <strong class="num ${dirClass(s.pct5d)}">${fmtPct(s.pct5d)}</strong>｜
             20日 <strong class="num ${dirClass(s.pct20d)}">${fmtPct(s.pct20d)}</strong>｜
@@ -1953,6 +1955,8 @@
           <div class="chain-stage-box" style="padding:9px 12px"><div style="font-size:11px;color:var(--ink-muted)">60日季線</div><strong class="num">${s.ma60} (${s.ma60Above ? '站上' : '跌破'})</strong></div>
           <div class="chain-stage-box" style="padding:9px 12px"><div style="font-size:11px;color:var(--ink-muted)">RSI(14) 強弱指標</div><strong class="num">${s.rsi14}</strong></div>
         </div>
+
+        <div id="stock-modal-live-panel"></div>
 
         <p style="margin:0 0 14px;padding:12px 14px;background:var(--bg-surface-2);border-radius:var(--radius-md);color:var(--ink-secondary);font-size:13.5px;line-height:1.68">
           <strong style="color:var(--ink-primary)">InvestDog 供應鏈與基本面評析：</strong>${escHtml(s.memo)}
@@ -1994,6 +1998,7 @@
     `;
 
     modal.classList.add('open');
+    if (window.InvestDogLive) window.InvestDogLive.mountStockModal(s.ticker);
     document.getElementById('close-stock-modal').onclick = () => modal.classList.remove('open');
     document.getElementById('modal-star-btn').onclick = () => {
       toggleStockStar(s.ticker);
@@ -2062,7 +2067,9 @@
     const main = document.getElementById('app-main');
     if (!main) return;
 
-    if (state.section === 'focus') {
+    if (state.section === 'live' && window.InvestDogLive) {
+      main.innerHTML = window.InvestDogLive.renderLiveView();
+    } else if (state.section === 'focus') {
       if (state.subView === 'allstocks') main.innerHTML = renderAllStocksView();
       else if (state.subView === 'heatmap') main.innerHTML = renderHeatmapView();
       else if (state.subView === 'movers') main.innerHTML = renderMoversView();
@@ -2084,6 +2091,9 @@
     bindDynamicEvents(main);
     if (state.section === 'focus' && state.subView === 'market') {
       drawTaiexCanvas();
+    }
+    if (window.InvestDogLive) {
+      window.InvestDogLive.afterRenderMain(main);
     }
   }
 
@@ -2424,6 +2434,19 @@
       if (state.section === 'focus' && state.subView === 'market') drawTaiexCanvas();
     });
 
+    if (window.location.hash === '#live') {
+      state.section = 'live';
+    }
     renderApp();
+    if (window.InvestDogLive) {
+      window.InvestDogLive.init({
+        state,
+        navigate,
+        openStockModal,
+        toggleStockStar,
+        isStockStarred,
+        renderApp
+      });
+    }
   });
 })();
