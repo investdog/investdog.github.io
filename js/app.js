@@ -206,11 +206,17 @@
     `;
   }
 
+  function shortName(t) {
+    if (!t) return '';
+    return window.InvestDogLive ? window.InvestDogLive.shortThemeName(t) : (t.name || String(t));
+  }
+
+  let newsTipSeq = 0;
   function renderNewsCardHtml(n) {
     const badge = n.kind === 'mops'
-      ? `<span class="news-badge-mops">官方重訊 MOPS</span>`
-      : `<span class="news-badge-media">${escHtml(n.category || '產業快訊')}</span>`;
-    const tickerBtns = (n.tickers || []).map(tk => {
+      ? `<span class="news-badge-mops">重訊 MOPS</span>`
+      : `<span class="news-badge-media">${escHtml(n.category || '快訊')}</span>`;
+    const tickerBtns = (n.tickers || []).slice(0, 4).map(tk => {
       const st = getStock(tk);
       if (!st) return '';
       return `<button class="tag-pill" style="cursor:pointer" data-open-stock="${st.ticker}">
@@ -218,25 +224,33 @@
         <span class="num ${dirClass(st.pct)}">${fmtPct(st.pct)}</span>
       </button>`;
     }).join('');
-    const themeBtns = (n.themes || []).map(slug => {
+    const themeBtns = (n.themes || []).slice(0, 2).map(slug => {
       const th = getTheme(slug);
       if (!th) return '';
-      return `<button class="tag-pill accent" style="cursor:pointer" data-open-theme="${th.slug}">${escHtml(th.name)} ›</button>`;
+      return `<button class="tag-pill accent" style="cursor:pointer" data-open-theme="${th.slug}">${escHtml(shortName(th))} ›</button>`;
     }).join('');
+
+    const cleanTitle = String(n.title || '').trim();
+    const cleanSum = String(n.summary || '').trim();
+    const hasExtraSum = cleanSum && cleanSum.length > cleanTitle.length + 14 && !cleanTitle.startsWith(cleanSum.slice(0, 14));
+    const tipId = hasExtraSum ? `ntip-${++newsTipSeq}` : '';
 
     return `
       <article class="news-card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             ${badge}
-            <span style="font-size:12px;color:var(--ink-muted)">${escHtml(n.source)}</span>
+            <span style="font-size:11.5px;color:var(--ink-muted)">${escHtml(n.source)}</span>
           </div>
-          <span class="num" style="font-size:12px;color:var(--ink-muted)">${escHtml(n.time)}</span>
+          <div style="display:flex;align-items:center;gap:6px">
+            ${hasExtraSum ? `<button type="button" class="tip-btn" style="padding:1px 7px;font-size:11px" data-tip-target="${tipId}">ⓘ 摘要</button>` : ''}
+            <span class="num" style="font-size:11.5px;color:var(--ink-muted)">${escHtml(n.time)}</span>
+          </div>
         </div>
-        <div style="font-weight:650;font-size:14.5px;line-height:1.45;margin-bottom:${n.summary ? '6px' : '8px'}">
-          ${n.url ? `<a href="${escHtml(n.url)}" target="_blank" rel="noopener noreferrer" style="border-bottom:1px dotted var(--border-strong)">${escHtml(n.title)} ↗</a>` : escHtml(n.title)}
+        <div style="font-weight:650;font-size:14px;line-height:1.45;margin-bottom:8px">
+          ${n.url ? `<a href="${escHtml(n.url)}" target="_blank" rel="noopener noreferrer">${escHtml(cleanTitle)} ↗</a>` : escHtml(cleanTitle)}
         </div>
-        ${n.summary ? `<p style="margin:0 0 10px;font-size:12.5px;color:var(--ink-secondary);line-height:1.6">${escHtml(n.summary)}</p>` : ''}
+        ${hasExtraSum ? `<div id="${tipId}" class="tip-drawer" style="margin-bottom:8px">${escHtml(cleanSum)}</div>` : ''}
         ${(tickerBtns || themeBtns) ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${themeBtns}${tickerBtns}</div>` : ''}
       </article>
     `;
@@ -275,41 +289,38 @@
 
     const stamp = document.getElementById('header-data-stamp');
     if (stamp) {
-      const totCnt = D.marketSummary?.totalSecurities || D.stocks.length;
-      stamp.textContent = `資料日 ${D.DATA_DATE} 盤後｜全市場 ${totCnt.toLocaleString()} 檔已同步`;
+      stamp.textContent = `資料日 ${D.DATA_DATE}`;
     }
 
+    const subWrap = document.getElementById('subnav-bar-wrap');
     const subEl = document.getElementById('subnav-pills');
     if (!subEl) return;
 
+    const hasSubTabs = state.section === 'focus' || state.section === 'themes';
+    if (subWrap) subWrap.classList.toggle('is-hidden', !hasSubTabs);
+    if (!hasSubTabs) {
+      subEl.innerHTML = '';
+      return;
+    }
+
     let pillsHtml = '';
-    if (state.section === 'live') {
-      pillsHtml = `<span class="sub-pill active">盤中即時股價跳動・多空強弱雷達・20 大供應鏈即時重算・最佳五檔明細</span>`;
-    } else if (state.section === 'focus') {
+    if (state.section === 'focus') {
       const tabs = [
-        { id: 'market', label: '大盤總覽' },
-        { id: 'allstocks', label: `全市場個股總表 (${D.stocks.length.toLocaleString()})` },
-        { id: 'heatmap', label: '題材熱力圖' },
-        { id: 'movers', label: '多空強弱排行' },
-        { id: 'calendar', label: '市場行事曆' }
+        { id: 'market', label: '大盤' },
+        { id: 'allstocks', label: `全市場 (${D.stocks.length.toLocaleString()})` },
+        { id: 'heatmap', label: '熱力圖' },
+        { id: 'movers', label: '強弱榜' },
+        { id: 'calendar', label: '行事曆' }
       ];
       pillsHtml = tabs.map(t =>
         `<button class="sub-pill ${state.subView === t.id ? 'active' : ''}" data-sub="${t.id}">${t.label}</button>`
       ).join('');
     } else if (state.section === 'themes') {
       pillsHtml = `
-        <button class="sub-pill ${state.subView !== 'detail' && state.themeViewMode === 'cards' ? 'active' : ''}" data-action="theme-cards">20 大產業與供應鏈圖譜</button>
-        <button class="sub-pill ${state.subView !== 'detail' && state.themeViewMode === 'table' ? 'active' : ''}" data-action="theme-table">供應鏈績效排行</button>
-        ${state.subView === 'detail' ? `<span class="sub-pill active">深度供應鏈：${escHtml(getTheme(state.themeSlug)?.name || '')}</span>` : ''}
+        <button class="sub-pill ${state.subView !== 'detail' && state.themeViewMode === 'cards' ? 'active' : ''}" data-action="theme-cards">供應鏈圖譜</button>
+        <button class="sub-pill ${state.subView !== 'detail' && state.themeViewMode === 'table' ? 'active' : ''}" data-action="theme-table">績效排行</button>
+        ${state.subView === 'detail' ? `<span class="sub-pill active">${escHtml(shortName(getTheme(state.themeSlug)))}</span>` : ''}
       `;
-    } else if (state.section === 'screener') {
-      pillsHtml = `<span class="sub-pill active">多頭趨勢・空頭破底・法人融資券・基本面 40 因子選股器</span>`;
-    } else if (state.section === 'news') {
-      pillsHtml = `<span class="sub-pill active">當日財經產業新聞 &amp; 公開資訊觀測站（MOPS）重大訊息（共 ${(D.dailyNews || []).length} 則）</span>`;
-    } else if (state.section === 'notes') {
-      pillsHtml = `<span class="sub-pill active">InvestDog 機構級長篇產業報告與個人投研筆記</span>`;
-    } else if (state.section === 'watchlist') {
-      pillsHtml = `<span class="sub-pill active">我的自選組合（${state.watchlistStocks.length} 檔標的・${state.watchlistThemes.length} 條供應鏈）</span>`;
     }
     subEl.innerHTML = pillsHtml;
 
@@ -340,20 +351,20 @@
         const codes = [...t.chain.up.tickers, ...t.chain.mid.tickers, ...t.chain.down.tickers];
         const leader = codes.map(getStock).filter(Boolean).sort((a, b) => b.pct - a.pct)[0];
         return `<tr class="clickable" data-open-theme="${t.slug}">
-          <td><span class="stock-name">${escHtml(t.name)}</span><span class="sub-cell">${escHtml(t.category)}</span></td>
+          <td><span class="stock-name">${escHtml(shortName(t))}</span><span class="sub-cell">${escHtml(t.category)}</span></td>
           <td class="right num ${dirClass(t[state.sectorPeriod])}">${fmtPct(t[state.sectorPeriod])}</td>
           <td class="right">${leader ? `${escHtml(leader.name)} <span class="num ${dirClass(leader.pct)}">${fmtPct(leader.pct)}</span>` : '-'}</td>
-          <td class="right num">${t.turnoverB.toFixed(1)} 億</td>
+          <td class="right num">${t.turnoverB.toFixed(1)}億</td>
         </tr>`;
       }).join('');
       losersRows = [...sorted].reverse().slice(0, 6).map(t => {
         const codes = [...t.chain.up.tickers, ...t.chain.mid.tickers, ...t.chain.down.tickers];
         const leader = codes.map(getStock).filter(Boolean).sort((a, b) => a.pct - b.pct)[0];
         return `<tr class="clickable" data-open-theme="${t.slug}">
-          <td><span class="stock-name">${escHtml(t.name)}</span><span class="sub-cell">${escHtml(t.category)}</span></td>
+          <td><span class="stock-name">${escHtml(shortName(t))}</span><span class="sub-cell">${escHtml(t.category)}</span></td>
           <td class="right num ${dirClass(t[state.sectorPeriod])}">${fmtPct(t[state.sectorPeriod])}</td>
           <td class="right">${leader ? `${escHtml(leader.name)} <span class="num ${dirClass(leader.pct)}">${fmtPct(leader.pct)}</span>` : '-'}</td>
-          <td class="right num">${t.turnoverB.toFixed(1)} 億</td>
+          <td class="right num">${t.turnoverB.toFixed(1)}億</td>
         </tr>`;
       }).join('');
     } else {
@@ -362,7 +373,7 @@
           <td><span class="stock-name">${escHtml(s.name)}</span><span class="sub-cell">${escHtml(s.upDown)}</span></td>
           <td class="right num ${dirClass(s[state.sectorPeriod])}">${fmtPct(s[state.sectorPeriod])}</td>
           <td class="right num ${dirClass(s.pct)}">${escHtml(s.leader)}</td>
-          <td class="right num">證交所類股指數</td>
+          <td class="right num">類股指數</td>
         </tr>
       `).join('');
       losersRows = D.officialSectors.losers.map(s => `
@@ -370,7 +381,7 @@
           <td><span class="stock-name">${escHtml(s.name)}</span><span class="sub-cell">${escHtml(s.upDown)}</span></td>
           <td class="right num ${dirClass(s[state.sectorPeriod])}">${fmtPct(s[state.sectorPeriod])}</td>
           <td class="right num ${dirClass(s.pct)}">${escHtml(s.leader)}</td>
-          <td class="right num">證交所類股指數</td>
+          <td class="right num">類股指數</td>
         </tr>
       `).join('');
     }
@@ -398,80 +409,74 @@
     const commonOnly = D.stocks.filter(s => s.assetType === 'stock');
     const topMcap = [...commonOnly].sort((a, b) => b.mcapB - a.mcapB).slice(0, 10);
     const topTurn = [...D.stocks].sort((a, b) => b.turnoverB - a.turnoverB).slice(0, 10);
-    const topNews = (D.dailyNews || []).slice(0, 6);
+    const topNews = (D.dailyNews || []).slice(0, 4);
     const chgSign = m.change > 0 ? '+' : '';
+    const activeIdxCode = window.InvestDogLive ? window.InvestDogLive.getActiveIndexCode() : 'TSE01';
+    const marketTf = window.InvestDogLive ? window.InvestDogLive.getMarketTf() : '1D';
+    const idxSwitchHtml = `
+      <div class="seg-group kline-extra-slot" role="group" aria-label="指數切換">
+        <button type="button" class="seg-btn ${activeIdxCode === 'TSE01' ? 'active' : ''}" data-live-chart-sym="TSE01">加權</button>
+        <button type="button" class="seg-btn ${activeIdxCode === 'OTC01' ? 'active' : ''}" data-live-chart-sym="OTC01">櫃買</button>
+      </div>
+    `;
 
     return `
-      <div class="page-header">
-        <div class="page-eyebrow">
-          <span>InvestDog・全市場 ${(m.totalSecurities || D.stocks.length).toLocaleString()} 檔上市櫃個股與 ETF 直連</span>
-          <span>｜</span>
-          <span>最後同步：${escHtml(D.SYNCED_AT || D.DATA_DATE)}</span>
+      <div class="page-bar">
+        <div class="page-bar-left">
+          <h1 class="page-bar-title">大盤總覽</h1>
+          <span class="tag-pill num">多頭 <strong class="up">${m.bullAlignedCount || 0}</strong> : 空頭 <strong class="down">${m.bearAlignedCount || 0}</strong></span>
         </div>
-        <h1 class="page-title">${m.date.slice(5).replace('-', '/')} 盤後：加權指數 <span class="num ${dirClass(m.pct)}">${fmtPct(m.pct)}</span>，四線多頭 <span class="num up">${(m.bullAlignedCount || 0).toLocaleString()}</span> 家 vs 空頭 <span class="num down">${(m.bearAlignedCount || 0).toLocaleString()}</span> 家</h1>
-        <p class="page-subtitle">加權指數收在 <strong class="num">${m.index.toLocaleString()}</strong> 點（<span class="num ${dirClass(m.change)}">${chgSign}${m.change}</span> 點）；上市櫃總成交值 <strong class="num">${m.turnoverTrillion} 兆元</strong>，共 ${m.upThemesCount}/${m.totalThemesCount} 條核心供應鏈收紅。</p>
+        <button type="button" class="tip-btn" data-tip-target="tip-market-summary">💡 盤勢摘要</button>
+      </div>
+      <div id="tip-market-summary" class="tip-drawer">
+        資料日 ${escHtml(m.date)}（同步時間 ${escHtml(D.SYNCED_AT || D.DATA_DATE)}）：加權收 <strong>${m.index.toLocaleString()}</strong> 點（${chgSign}${m.change} / ${fmtPct(m.pct)}），上市櫃成交值 <strong>${m.turnoverTrillion} 兆元</strong>，共 ${m.upThemesCount}/${m.totalThemesCount} 條核心供應鏈收紅。
       </div>
 
       <section class="kpi-grid" aria-label="大盤核心指標">
         <div class="kpi-tile">
-          <div class="kpi-label"><span>加權指數 TAIEX</span><span class="${badgeClass(m.pct)} num" data-live-kpi-taiex-pct="1">${fmtPct(m.pct)}</span></div>
+          <div class="kpi-label"><span>加權指數</span><span class="${badgeClass(m.pct)} num" data-live-kpi-taiex-pct="1">${fmtPct(m.pct)}</span></div>
           <div class="kpi-value num ${dirClass(m.change)}" data-live-kpi-taiex="1">${m.index.toLocaleString()}</div>
-          <div class="kpi-foot"><span>漲跌 <strong class="num ${dirClass(m.change)}">${chgSign}${m.change}</strong></span><span class="num">高 ${m.high.toLocaleString()} / 低 ${m.low.toLocaleString()}</span></div>
+          <div class="kpi-foot"><span><strong class="num ${dirClass(m.change)}">${chgSign}${m.change}</strong></span><span class="num">高 ${m.high.toLocaleString()} / 低 ${m.low.toLocaleString()}</span></div>
         </div>
         <div class="kpi-tile">
-          <div class="kpi-label"><span>上市櫃總成交值</span><span class="tag-pill accent num">量比 ${m.volRatio}x</span></div>
+          <div class="kpi-label"><span>總成交值</span><span class="tag-pill accent num">量比 ${m.volRatio}x</span></div>
           <div class="kpi-value num">${m.turnoverTrillion} 兆</div>
-          <div class="kpi-foot"><span>20 日均量 <strong class="num">${m.avg20TurnoverTrillion} 兆</strong></span><button class="seg-btn" style="padding:1px 8px" data-goto-allstocks="1">瀏覽全部 ${D.stocks.length.toLocaleString()} 檔 ›</button></div>
+          <div class="kpi-foot"><span>均量 <strong class="num">${m.avg20TurnoverTrillion}兆</strong></span><button class="seg-btn" style="padding:1px 8px" data-goto-allstocks="1">全市場 ›</button></div>
         </div>
         <div class="kpi-tile">
-          <div class="kpi-label"><span>普通股漲／平／跌（${totalFirms.toLocaleString()} 家）</span><span class="num">漲停 ${m.limitUp} / 跌停 ${m.limitDown}</span></div>
+          <div class="kpi-label"><span>漲 / 平 / 跌</span><span class="num">停 ${m.limitUp} / ${m.limitDown}</span></div>
           <div class="kpi-value num"><span class="up">${m.upCount}</span> / <span class="flat">${m.flatCount}</span> / <span class="down">${m.downCount}</span></div>
-          <div>
-            <div class="breadth-bar" title="上漲 ${upPct}% / 平盤 ${flatPct}% / 下跌 ${downPct}%">
-              <div class="breadth-seg-up" style="width:${upPct}%"></div>
-              <div class="breadth-seg-flat" style="width:${flatPct}%"></div>
-              <div class="breadth-seg-down" style="width:${downPct}%"></div>
-            </div>
+          <div class="breadth-bar" title="上漲 ${upPct}% / 平盤 ${flatPct}% / 下跌 ${downPct}%">
+            <div class="breadth-seg-up" style="width:${upPct}%"></div>
+            <div class="breadth-seg-flat" style="width:${flatPct}%"></div>
+            <div class="breadth-seg-down" style="width:${downPct}%"></div>
           </div>
         </div>
         <div class="kpi-tile">
-          <div class="kpi-label"><span>三大法人合計 &amp; 最強供應鏈</span><span class="num ${dirClass(D.institutionalFlows[D.institutionalFlows.length - 1]?.net || 0)}">${(D.institutionalFlows[D.institutionalFlows.length - 1]?.net || 0) > 0 ? '+' : ''}${(D.institutionalFlows[D.institutionalFlows.length - 1]?.net || 0)} 億</span></div>
-          <div class="kpi-value" style="font-size:18px;line-height:1.25">${escHtml(m.strongestTheme.name)}</div>
+          <div class="kpi-label"><span>領漲題材 &amp; 法人</span><span class="num ${dirClass(D.institutionalFlows[D.institutionalFlows.length - 1]?.net || 0)}">${(D.institutionalFlows[D.institutionalFlows.length - 1]?.net || 0) > 0 ? '+' : ''}${(D.institutionalFlows[D.institutionalFlows.length - 1]?.net || 0)}億</span></div>
+          <div class="kpi-value" style="font-size:17.5px;line-height:1.25">${escHtml(shortName(m.strongestTheme))}</div>
           <div class="kpi-foot">
-            <a href="#theme" data-open-theme="${m.strongestTheme.slug}" style="cursor:pointer">平均 <strong class="${dirClass(m.strongestTheme.pct)}">${fmtPct(m.strongestTheme.pct)}</strong>・深度拆解 ›</a>
+            <a href="#theme" data-open-theme="${m.strongestTheme.slug}" style="cursor:pointer"><strong class="${dirClass(m.strongestTheme.pct)}">${fmtPct(m.strongestTheme.pct)}</strong>・拆解 ›</a>
           </div>
         </div>
       </section>
 
       <section class="grid-main-side">
         <div class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">加權指數真實歷史 K 線與量能結構</h2>
-              <div id="kline-readout" class="card-meta num" style="margin-top:3px">移動滑鼠至圖表可檢視證交所每日真實開高低收、MA5 / MA20 與成交值</div>
-            </div>
-            <div class="seg-group" role="group" aria-label="K線區間切換">
-              <button class="seg-btn ${state.klineRange === 15 ? 'active' : ''}" data-krange="15">近 15 日</button>
-              <button class="seg-btn ${state.klineRange === 30 ? 'active' : ''}" data-krange="30">近 30 日</button>
-              <button class="seg-btn ${state.klineRange === 60 ? 'active' : ''}" data-krange="60">近 60 日</button>
-            </div>
+          <div class="card-header" style="margin-bottom:8px">
+            <h2 class="card-title">大盤 K 線與四線均線趨勢</h2>
+            <span class="card-meta num">昨收 ${m.prevClose.toLocaleString()}｜開 ${m.open.toLocaleString()}</span>
           </div>
-          <div style="width:100%;position:relative">
-            <canvas id="taiex-canvas" height="275" style="width:100%;height:275px;display:block;cursor:crosshair"></canvas>
-          </div>
-          <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--ink-muted)">
-            <span><i style="display:inline-block;width:10px;height:3px;background:var(--ma-5);vertical-align:middle;margin-right:4px"></i>5 日均線 (MA5)</span>
-            <span><i style="display:inline-block;width:10px;height:3px;background:var(--ma-20);vertical-align:middle;margin-right:4px"></i>20 日月線 (MA20)</span>
-            <span>昨收 <strong class="num">${m.prevClose.toLocaleString()}</strong></span>
-            <span>開盤 <strong class="num">${m.open.toLocaleString()}</strong></span>
-          </div>
+          ${window.InvestDogLive
+            ? window.InvestDogLive.renderKlineWidgetShell('market-main-kwidget', marketTf, 255, idxSwitchHtml)
+            : `<canvas id="taiex-canvas" height="260" style="width:100%;height:260px;display:block"></canvas>`}
         </div>
 
-        <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:14px">
+        <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px">
           <div>
-            <div class="card-header" style="margin-bottom:8px">
-              <h2 class="card-title">三大法人買賣金額（證交所 BFI82U）</h2>
-              <span class="card-meta">單位：億元</span>
+            <div class="card-header" style="margin-bottom:6px">
+              <h2 class="card-title">三大法人（億）</h2>
+              <span class="card-meta">${escHtml(m.date)}</span>
             </div>
             <div class="table-wrap">
               <table class="data-table">
@@ -492,29 +497,26 @@
             </div>
           </div>
 
-          <div style="border-top:1px solid var(--border-subtle);padding-top:12px">
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--ink-muted);margin-bottom:6px">
-              <span>外資近 20 個交易日買賣超趨勢</span>
-              <span class="num ${dirClass(D.institutionalFlows[0]?.net || 0)}">最新 ${(D.institutionalFlows[0]?.net || 0) > 0 ? '+' : ''}${D.institutionalFlows[0]?.net || 0} 億</span>
+          <div style="border-top:1px solid var(--border-subtle);padding-top:10px">
+            <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--ink-muted);margin-bottom:5px">
+              <span>外資近 20 日趨勢</span>
+              <span class="num ${dirClass(D.institutionalFlows[0]?.net || 0)}">${(D.institutionalFlows[0]?.net || 0) > 0 ? '+' : ''}${D.institutionalFlows[0]?.net || 0}億</span>
             </div>
             <div style="display:flex;gap:3px;align-items:flex-end">${foreignBars}</div>
-            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);font-size:12px">
-              <div><span style="color:var(--ink-muted);display:block">融資餘額</span><strong class="num">${m.marginBalanceBillion.toLocaleString()} 億</strong></div>
-              <div><span style="color:var(--ink-muted);display:block">上市櫃融券</span><strong class="num">${m.shortLots.toLocaleString()} 張</strong></div>
-              <div><span style="color:var(--ink-muted);display:block">多空排列比</span><strong class="num"><span class="up">${m.bullAlignedCount || 0}</span> : <span class="down">${m.bearAlignedCount || 0}</span></strong></div>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--border-subtle);font-size:12px">
+              <div><span style="color:var(--ink-muted);display:block">融資餘額</span><strong class="num">${m.marginBalanceBillion.toLocaleString()}億</strong></div>
+              <div><span style="color:var(--ink-muted);display:block">融券餘額</span><strong class="num">${m.shortLots.toLocaleString()}張</strong></div>
+              <div><span style="color:var(--ink-muted);display:block">多空排列</span><strong class="num"><span class="up">${m.bullAlignedCount || 0}</span> : <span class="down">${m.bearAlignedCount || 0}</span></strong></div>
             </div>
           </div>
         </div>
       </section>
 
       ${topNews.length ? `
-      <section class="card" style="margin-bottom:18px">
+      <section class="card" style="margin-bottom:16px">
         <div class="card-header">
-          <div>
-            <h2 class="card-title">今日最新台股產業新聞 &amp; 上市櫃重大訊息</h2>
-            <div class="card-meta" style="margin-top:2px">每日自動聚合台灣財經媒體與公開資訊觀測站（MOPS），自動關聯受影響個股與供應鏈</div>
-          </div>
-          <button class="seg-btn active" data-goto-news="1">查看全部 ${(D.dailyNews || []).length} 則新聞重訊 ›</button>
+          <h2 class="card-title">重點新聞 &amp; 重訊</h2>
+          <button class="seg-btn active" data-goto-news="1">全部 ${(D.dailyNews || []).length} 則 ›</button>
         </div>
         <div class="grid-2" style="margin-bottom:0">
           ${topNews.map(renderNewsCardHtml).join('')}
@@ -522,36 +524,36 @@
       </section>
       ` : ''}
 
-      <section class="card" style="margin-bottom:18px">
+      <section class="card" style="margin-bottom:16px">
         <div class="card-header">
-          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-            <h2 class="card-title">20 大供應鏈題材與官方類股輪動</h2>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <h2 class="card-title">族群強弱輪動</h2>
             <div class="seg-group">
-              <button class="seg-btn ${state.sectorMode === 'themes' ? 'active' : ''}" data-smode="themes">20 大產業題材</button>
-              <button class="seg-btn ${state.sectorMode === 'official' ? 'active' : ''}" data-smode="official">證交所官方類股</button>
+              <button class="seg-btn ${state.sectorMode === 'themes' ? 'active' : ''}" data-smode="themes">供應鏈</button>
+              <button class="seg-btn ${state.sectorMode === 'official' ? 'active' : ''}" data-smode="official">官方類股</button>
             </div>
           </div>
           <div class="seg-group">
             <button class="seg-btn ${state.sectorPeriod === 'pct' ? 'active' : ''}" data-speriod="pct">今日</button>
-            <button class="seg-btn ${state.sectorPeriod === 'pct5d' ? 'active' : ''}" data-speriod="pct5d">近 5 日</button>
-            <button class="seg-btn ${state.sectorPeriod === 'pct20d' ? 'active' : ''}" data-speriod="pct20d">近 20 日</button>
+            <button class="seg-btn ${state.sectorPeriod === 'pct5d' ? 'active' : ''}" data-speriod="pct5d">5日</button>
+            <button class="seg-btn ${state.sectorPeriod === 'pct20d' ? 'active' : ''}" data-speriod="pct20d">20日</button>
           </div>
         </div>
         <div class="grid-2" style="margin-bottom:0">
           <div>
-            <div style="font-size:13px;font-weight:600;margin-bottom:8px;color:var(--up-text)">▲ 領漲供應鏈／類股</div>
+            <div style="font-size:12.5px;font-weight:600;margin-bottom:6px;color:var(--up-text)">▲ 領漲前段班</div>
             <div class="table-wrap">
               <table class="data-table">
-                <thead><tr><th>名稱</th><th class="right">漲跌幅</th><th class="right">領頭指標</th><th class="right">成交規模</th></tr></thead>
+                <thead><tr><th>名稱</th><th class="right">漲跌幅</th><th class="right">領頭股</th><th class="right">成交</th></tr></thead>
                 <tbody>${gainersRows}</tbody>
               </table>
             </div>
           </div>
           <div>
-            <div style="font-size:13px;font-weight:600;margin-bottom:8px;color:var(--down-text)">▼ 相對弱勢／回檔整理</div>
+            <div style="font-size:12.5px;font-weight:600;margin-bottom:6px;color:var(--down-text)">▼ 弱勢整理</div>
             <div class="table-wrap">
               <table class="data-table">
-                <thead><tr><th>名稱</th><th class="right">漲跌幅</th><th class="right">弱勢指標</th><th class="right">成交規模</th></tr></thead>
+                <thead><tr><th>名稱</th><th class="right">漲跌幅</th><th class="right">指標股</th><th class="right">成交</th></tr></thead>
                 <tbody>${losersRows}</tbody>
               </table>
             </div>
@@ -562,8 +564,7 @@
       <section class="grid-main-side">
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">櫃買、臺灣 50 與全市場多空廣度指標</h2>
-            <span class="card-meta">跨市場與籌碼溫度計</span>
+            <h2 class="card-title">多空廣度指標</h2>
           </div>
           <div class="macro-grid">
             ${D.globalIndicators.map(g => `
@@ -581,14 +582,14 @@
 
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">上市櫃普通股漲跌幅真實分布</h2>
-            <span class="card-meta">共 ${totalFirms.toLocaleString()} 檔普通股</span>
+            <h2 class="card-title">漲跌分布</h2>
+            <span class="card-meta num">${totalFirms.toLocaleString()} 檔普通股</span>
           </div>
           <div class="hist-bars" style="grid-template-columns:repeat(${m.returnBuckets.length}, minmax(0, 1fr))">${histHtml}</div>
-          <div style="display:flex;justify-content:space-between;margin-top:14px;padding-top:12px;border-top:1px solid var(--border-subtle);font-size:12px;color:var(--ink-secondary)">
-            <span>漲停：<strong class="num up">${m.limitUp} 家</strong></span>
-            <span>跌停：<strong class="num down">${m.limitDown} 家</strong></span>
-            <span>上漲占比：<strong class="num">${upPct}%</strong></span>
+          <div style="display:flex;justify-content:space-between;margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);font-size:12px;color:var(--ink-secondary)">
+            <span>漲停 <strong class="num up">${m.limitUp}</strong></span>
+            <span>跌停 <strong class="num down">${m.limitDown}</strong></span>
+            <span>上漲比 <strong class="num">${upPct}%</strong></span>
           </div>
         </div>
       </section>
@@ -684,10 +685,15 @@
     const trends = ['全部趨勢', '多頭排列', '偏多整理', '區間盤整', '偏空弱勢', '空頭排列'];
 
     return `
-      <div class="page-header">
-        <div class="page-eyebrow">焦點總覽 / 全市場上市櫃個股與 ETF 完整資料庫（共 ${D.stocks.length.toLocaleString()} 檔）</div>
-        <h1 class="page-title">全市場上市櫃個股 &amp; ETF 行情總表</h1>
-        <p class="page-subtitle">完整涵蓋台灣證券交易所（上市）與櫃買中心（上櫃）所有普通股及掛牌 ETF，整合 60 日真實均線趨勢、MOPS 月營收、三大法人與融資融券。</p>
+      <div class="page-bar">
+        <div class="page-bar-left">
+          <h1 class="page-bar-title">全市場報價總表</h1>
+          <span class="tag-pill num">${D.stocks.length.toLocaleString()} 檔</span>
+        </div>
+        <button type="button" class="tip-btn" data-tip-target="tip-allstocks">ⓘ 說明</button>
+      </div>
+      <div id="tip-allstocks" class="tip-drawer">
+        涵蓋上市與上櫃普通股及掛牌 ETF，整合 60 日均線趨勢、MOPS 月營收、三大法人與融資融券；盤中翻頁時會自動即時抓價跳動。
       </div>
 
       <div class="card">
@@ -940,8 +946,8 @@
       ? D.themes.map(t => ({
           id: t.slug,
           isTheme: true,
-          title: t.name,
-          sub: `${t.category}・${t.turnoverB.toFixed(0)} 億`,
+          title: shortName(t),
+          sub: `${t.turnoverB.toFixed(0)}億`,
           pct: t[state.heatPeriod],
           weight: t.mcapWeight
         }))
@@ -949,7 +955,7 @@
           id: s.ticker,
           isTheme: false,
           title: `${s.name} ${s.ticker}`,
-          sub: `成交 ${s.turnoverB.toFixed(1)} 億・${s.trendState}`,
+          sub: `${s.turnoverB.toFixed(1)}億・${s.trendState}`,
           pct: s[state.heatPeriod],
           weight: Math.max(3, Math.min(18, Math.round(Math.sqrt(s.turnoverB) * 0.6)))
         }));
@@ -971,10 +977,12 @@
     }).join('');
 
     return `
-      <div class="page-header">
-        <div class="page-eyebrow">焦點總覽 / 20 大供應鏈與全市場熱門股熱力圖</div>
-        <h1 class="page-title">InvestDog 市場資金熱力圖</h1>
-        <p class="page-subtitle">方塊面積代表權重與資金規模，顏色深淺反映台股紅漲綠跌強度；點擊任一方塊可深入檢視供應鏈圖譜或個股。</p>
+      <div class="page-bar">
+        <h1 class="page-bar-title">資金熱力圖</h1>
+        <button type="button" class="tip-btn" data-tip-target="tip-heatmap">ⓘ 說明</button>
+      </div>
+      <div id="tip-heatmap" class="tip-drawer">
+        方塊面積代表市值權重與成交規模，紅綠深淺反映漲跌強度；點擊任一方塊可檢視供應鏈圖譜或個股 K 線與五檔。
       </div>
 
       <div class="card">
@@ -1034,10 +1042,12 @@
     const pageSlice = list.slice((state.moverPage - 1) * PAGE_SIZE, state.moverPage * PAGE_SIZE);
 
     return `
-      <div class="page-header">
-        <div class="page-eyebrow">焦點總覽 / 全市場多空強弱勢與法人籌碼排行（${D.DATA_DATE} 實盤收盤）</div>
-        <h1 class="page-title">全市場多頭突破・空頭破底・法人籌碼排行</h1>
-        <p class="page-subtitle">涵蓋全市場 ${D.stocks.length.toLocaleString()} 檔上市櫃標的，即時檢視漲跌停、四線多頭強勢股、四線空頭破底股與外資投信買賣超。</p>
+      <div class="page-bar">
+        <h1 class="page-bar-title">多空強弱排行</h1>
+        <button type="button" class="tip-btn" data-tip-target="tip-movers">ⓘ 說明</button>
+      </div>
+      <div id="tip-movers" class="tip-drawer">
+        即時檢視全市場漲跌停、四線多頭強勢突破、四線空頭破底與外資投信買賣超排行。
       </div>
 
       <div class="card">
@@ -1128,10 +1138,12 @@
     const events = D.calendarEvents.filter(e => state.calFilter === '全部' || e.type === state.calFilter);
 
     return `
-      <div class="page-header">
-        <div class="page-eyebrow">焦點總覽 / 關鍵事件行事曆</div>
-        <h1 class="page-title">台股法說會・除權息・營收截止行事曆</h1>
-        <p class="page-subtitle">提前掌握重量級公司法說會釋出之資本支出與產能展望、季配息除息日與月營收公告節點。</p>
+      <div class="page-bar">
+        <h1 class="page-bar-title">市場行事曆</h1>
+        <button type="button" class="tip-btn" data-tip-target="tip-calendar">ⓘ 說明</button>
+      </div>
+      <div id="tip-calendar" class="tip-drawer">
+        整理重量級法說會、除權息日與月營收公告截止節點。
       </div>
 
       <div class="card">
@@ -1185,28 +1197,30 @@
       ? `<div class="grid-3">
           ${filtered.map(t => {
             const count = t.constituentCount || new Set([...t.chain.up.tickers, ...t.chain.mid.tickers, ...t.chain.down.tickers]).size;
+            const tipId = `th-tip-${t.slug}`;
             return `<article class="theme-card" data-open-theme="${t.slug}">
               <div>
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
                   <span class="tag-pill">${escHtml(t.category)}</span>
-                  <div style="display:flex;align-items:center;gap:6px">
+                  <div style="display:flex;align-items:center;gap:5px">
+                    <button type="button" class="tip-btn" style="padding:1px 7px;font-size:11px" data-tip-target="${tipId}">ⓘ 簡介</button>
                     <span class="${badgeClass(t.pct)} num">${fmtPct(t.pct)}</span>
                     <button class="star-btn ${isThemeStarred(t.slug) ? 'starred' : ''}" data-star-theme="${t.slug}" title="追蹤供應鏈">★</button>
                   </div>
                 </div>
-                <h2 style="margin:0 0 6px;font-size:16.5px;font-weight:700;line-height:1.35">${escHtml(t.name)}</h2>
-                <p style="margin:0;font-size:12.8px;color:var(--ink-secondary);line-height:1.55">${escHtml(t.summary)}</p>
+                <h2 style="margin:0 0 6px;font-size:16px;font-weight:700;line-height:1.3">${escHtml(shortName(t))}</h2>
+                <div id="${tipId}" class="tip-drawer" style="margin:6px 0 4px">${escHtml(t.summary)}</div>
               </div>
               <div>
-                <div class="chain-flow" style="margin-bottom:10px">
-                  <span>上：${escHtml(t.chain.up.label.slice(0, 7))}</span>
+                <div class="chain-flow" style="margin-bottom:8px">
+                  <span>上：${escHtml(t.chain.up.label.slice(0, 6))}</span>
                   <span class="chain-arrow">→</span>
-                  <span>中：${escHtml(t.chain.mid.label.slice(0, 7))}</span>
+                  <span>中：${escHtml(t.chain.mid.label.slice(0, 6))}</span>
                   <span class="chain-arrow">→</span>
-                  <span>下：${escHtml(t.chain.down.label.slice(0, 7))}</span>
+                  <span>下：${escHtml(t.chain.down.label.slice(0, 6))}</span>
                 </div>
                 <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--ink-muted)">
-                  <span>成分股 ${count} 家（多頭 ${t.bullMemberCount || 0} 家）・成交 ${t.turnoverB.toFixed(0)} 億</span>
+                  <span>${count} 檔（多頭 ${t.bullMemberCount || 0}）・${t.turnoverB.toFixed(0)}億</span>
                   <span class="num">20日 <strong class="${dirClass(t.pct20d)}">${fmtPct(t.pct20d)}</strong></span>
                 </div>
               </div>
@@ -1218,14 +1232,14 @@
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>追蹤</th>
-                  <th>供應鏈題材名稱 / 領域</th>
-                  <th class="right">今日平均</th>
-                  <th class="right">近 5 日</th>
-                  <th class="right">近 20 日</th>
+                  <th>★</th>
+                  <th>供應鏈題材</th>
+                  <th class="right">今日</th>
+                  <th class="right">5日</th>
+                  <th class="right">20日</th>
                   <th class="right">多頭家數</th>
-                  <th class="right">成分股成交值</th>
-                  <th>上游與中游代表廠</th>
+                  <th class="right">成交值</th>
+                  <th>代表廠</th>
                 </tr>
               </thead>
               <tbody>
@@ -1233,12 +1247,12 @@
                   const sampleTickers = [...new Set([...t.chain.up.tickers.slice(0, 2), ...t.chain.mid.tickers.slice(0, 2)])];
                   return `<tr class="clickable" data-open-theme="${t.slug}">
                     <td><button class="star-btn ${isThemeStarred(t.slug) ? 'starred' : ''}" data-star-theme="${t.slug}">★</button></td>
-                    <td><span class="stock-name">${escHtml(t.name)}</span><span class="sub-cell">${escHtml(t.category)}</span></td>
+                    <td><span class="stock-name">${escHtml(shortName(t))}</span><span class="sub-cell">${escHtml(t.category)}</span></td>
                     <td class="right num"><span class="${badgeClass(t.pct)}">${fmtPct(t.pct)}</span></td>
                     <td class="right num ${dirClass(t.pct5d)}">${fmtPct(t.pct5d)}</td>
                     <td class="right num ${dirClass(t.pct20d)}">${fmtPct(t.pct20d)}</td>
                     <td class="right num">${t.bullMemberCount || 0} / ${t.constituentCount || sampleTickers.length}</td>
-                    <td class="right num">${t.turnoverB.toFixed(1)} 億</td>
+                    <td class="right num">${t.turnoverB.toFixed(1)}億</td>
                     <td>${sampleTickers.map(tk => `<span class="tag-pill" style="margin-right:4px">${escHtml(getStock(tk)?.name || tk)}</span>`).join('')}</td>
                   </tr>`;
                 }).join('')}
@@ -1248,10 +1262,14 @@
         </div>`;
 
     return `
-      <div class="page-header">
-        <div class="page-eyebrow">深度產業智庫 / 20 大核心供應鏈價值拆解</div>
-        <h1 class="page-title">InvestDog 台股 20 大核心產業供應鏈資料庫</h1>
-        <p class="page-subtitle">深入拆解各次產業「技術世代規格路線圖、上中下游毛利率區間、認證護城河、產能瓶頸與催化劑」，並連動每日最新相關新聞與成分股實盤籌碼。</p>
+      <div class="page-bar">
+        <div class="page-bar-left">
+          <h1 class="page-bar-title">20 大產業供應鏈</h1>
+        </div>
+        <button type="button" class="tip-btn" data-tip-target="tip-themes-main">ⓘ 說明</button>
+      </div>
+      <div id="tip-themes-main" class="tip-drawer">
+        點擊卡片上的「ⓘ 簡介」可快速預覽產業重點，點擊卡片本身可進入上中下游圖譜、毛利率護城河與成分股報價。
       </div>
 
       <div class="filter-toolbar">
@@ -1261,10 +1279,10 @@
           </div>
         </div>
         <div class="filter-row">
-          <input id="theme-filter-input" class="input-field" style="min-width:250px" type="search" placeholder="搜尋供應鏈或任一成分股（如 CoWoS、CPO、華城、旺矽）" value="${escHtml(state.themeSearch)}" />
+          <input id="theme-filter-input" class="input-field" style="min-width:220px" type="search" placeholder="搜尋供應鏈或成分股..." value="${escHtml(state.themeSearch)}" />
           <div class="seg-group">
-            <button class="seg-btn ${state.themeViewMode === 'cards' ? 'active' : ''}" data-tmode="cards">供應鏈卡片</button>
-            <button class="seg-btn ${state.themeViewMode === 'table' ? 'active' : ''}" data-tmode="table">績效排行表</button>
+            <button class="seg-btn ${state.themeViewMode === 'cards' ? 'active' : ''}" data-tmode="cards">卡片</button>
+            <button class="seg-btn ${state.themeViewMode === 'table' ? 'active' : ''}" data-tmode="table">排行表</button>
           </div>
         </div>
       </div>
@@ -1280,20 +1298,24 @@
     const allNotes = [...state.customNotes, ...D.initialNotes].filter(n => n.themeSlug === t.slug);
     const themeNews = (D.dailyNews || []).filter(n =>
       (n.themes || []).includes(t.slug) || (n.tickers || []).some(tk => allTickers.includes(tk))
-    ).slice(0, 8);
+    ).slice(0, 6);
 
-    function renderStageCard(stageLabel, stageObj) {
+    function renderStageCard(stageLabel, stageObj, idx) {
       const stks = stageObj.tickers.map(getStock).filter(Boolean);
+      const moatId = `stage-moat-${idx}`;
       return `
         <div class="chain-stage-box">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
             <div style="display:flex;align-items:center;gap:8px">
               <span class="tag-pill accent">${stageLabel}</span>
               <strong style="font-size:13.5px">${escHtml(stageObj.label)}</strong>
             </div>
-            ${stageObj.margin ? `<span class="tag-pill num" style="font-weight:600">${escHtml(stageObj.margin)}</span>` : ''}
+            <div style="display:flex;align-items:center;gap:5px">
+              ${stageObj.margin ? `<span class="tag-pill num">${escHtml(stageObj.margin)}</span>` : ''}
+              ${stageObj.moat ? `<button type="button" class="tip-btn" style="padding:1px 7px;font-size:11px" data-tip-target="${moatId}">ⓘ 壁壘</button>` : ''}
+            </div>
           </div>
-          ${stageObj.moat ? `<div class="chain-meta-strip"><span>護城河與壁壘：${escHtml(stageObj.moat)}</span></div>` : ''}
+          ${stageObj.moat ? `<div id="${moatId}" class="tip-drawer" style="margin-bottom:8px">${escHtml(stageObj.moat)}</div>` : ''}
           <div style="display:flex;flex-wrap:wrap;gap:7px">
             ${stks.map(s => `
               <button class="seg-btn active" style="display:inline-flex;align-items:center;gap:6px;padding:6px 11px" data-open-stock="${s.ticker}">
@@ -1307,114 +1329,76 @@
     }
 
     return `
-      <div class="page-header">
-        <div class="page-eyebrow">
-          <button class="seg-btn" data-back-themes="1" style="padding:2px 10px">← 返回 20 大供應鏈總覽</button>
-          <span>/</span>
-          <span>${escHtml(t.category)}</span>
+      <div class="page-bar">
+        <div class="page-bar-left">
+          <button class="seg-btn active" data-back-themes="1">← 返回</button>
+          <h1 class="page-bar-title">${escHtml(shortName(t))}</h1>
+          <span class="${badgeClass(t.pct)} num">${fmtPct(t.pct)}</span>
+          <span class="tag-pill num">20日 <strong class="${dirClass(t.pct20d)}">${fmtPct(t.pct20d)}</strong></span>
+          <span class="tag-pill num">成交 ${t.turnoverB.toFixed(0)}億</span>
         </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:8px">
-          <h1 class="page-title" style="font-size:26px;margin:0">${escHtml(t.name)}</h1>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <button type="button" class="tip-btn" data-tip-target="td-thesis">💡 產業邏輯</button>
+          ${(t.techRoadmap && t.techRoadmap.length) ? `<button type="button" class="tip-btn" data-tip-target="td-roadmap">🗺 技術路線</button>` : ''}
+          <button type="button" class="tip-btn" data-tip-target="td-risks">⚠ 瓶頸與催化劑</button>
           <button class="seg-btn ${isThemeStarred(t.slug) ? 'active' : ''}" data-star-theme="${t.slug}">
-            ${isThemeStarred(t.slug) ? '★ 已追蹤此供應鏈' : '☆ 加入追蹤供應鏈'}
+            ${isThemeStarred(t.slug) ? '★ 已追蹤' : '☆ 追蹤'}
           </button>
-        </div>
-        <p class="page-subtitle" style="margin-top:6px">${escHtml(t.summary)}</p>
-        <div style="display:flex;align-items:center;gap:16px;margin-top:10px;font-size:13px;flex-wrap:wrap">
-          <span>今日平均 <strong class="num ${dirClass(t.pct)}">${fmtPct(t.pct)}</strong></span>
-          <span>近 5 日 <strong class="num ${dirClass(t.pct5d)}">${fmtPct(t.pct5d)}</strong></span>
-          <span>近 20 日 <strong class="num ${dirClass(t.pct20d)}">${fmtPct(t.pct20d)}</strong></span>
-          <span>多頭架構占比 <strong class="num">${t.bullMemberCount || 0} / ${constituents.length} 家</strong></span>
-          <span>成分股總成交 <strong class="num">${t.turnoverB.toFixed(1)} 億</strong>（量比 <strong class="num">${t.volRatio}x</strong>）</span>
         </div>
       </div>
 
-      <section class="grid-main-side">
-        <div style="display:flex;flex-direction:column;gap:16px">
-          <div class="card">
-            <h2 class="card-title" style="margin-bottom:10px">深度產業結構與單機價值量邏輯</h2>
-            <p style="margin:0 0 18px;color:var(--ink-secondary);line-height:1.8;font-size:14.2px">${escHtml(t.intro)}</p>
+      <div id="td-thesis" class="tip-drawer">
+        <div style="font-weight:700;color:var(--ink-primary);margin-bottom:6px">${escHtml(t.name)}</div>
+        <p style="margin:0 0 10px">${escHtml(t.intro)}</p>
+        <ul style="margin:0;padding-left:18px">
+          ${(t.drivers || []).map(d => `<li style="margin-bottom:4px">${escHtml(d)}</li>`).join('')}
+        </ul>
+      </div>
 
-            <h3 style="font-size:14px;margin:0 0 10px;color:var(--ink-primary)">核心成長驅動力（Demand Drivers）</h3>
-            <ul style="margin:0 0 18px;padding-left:18px;color:var(--ink-secondary);line-height:1.72">
-              ${(t.drivers || []).map(d => `<li style="margin-bottom:6px">${escHtml(d)}</li>`).join('')}
-            </ul>
-
-            ${(t.techRoadmap && t.techRoadmap.length) ? `
-            <div style="border-top:1px solid var(--border-subtle);padding-top:14px;margin-bottom:16px">
-              <div style="font-size:13.5px;font-weight:700;color:var(--ink-primary)">技術世代演進與規格路線圖（Technology Roadmap）</div>
-              <div class="roadmap-grid">
-                ${t.techRoadmap.map((rm, idx) => `
-                  <div class="roadmap-step">
-                    <div style="font-size:11px;color:var(--accent-ink);font-weight:700">STAGE ${idx + 1}</div>
-                    <div style="font-weight:700;font-size:13.5px;color:var(--ink-primary)">${escHtml(rm.gen)}</div>
-                    <div style="font-size:12px;color:var(--ink-muted)">規格：${escHtml(rm.spec)}</div>
-                    <div style="font-size:12.5px;color:var(--ink-secondary);margin-top:2px;line-height:1.55">${escHtml(rm.impact)}</div>
-                  </div>
-                `).join('')}
-              </div>
+      ${(t.techRoadmap && t.techRoadmap.length) ? `
+      <div id="td-roadmap" class="tip-drawer">
+        <div class="roadmap-grid" style="margin-top:0">
+          ${t.techRoadmap.map((rm, idx) => `
+            <div class="roadmap-step">
+              <div style="font-size:11px;color:var(--accent-ink);font-weight:700">STAGE ${idx + 1}・${escHtml(rm.gen)}</div>
+              <div style="font-size:12px;color:var(--ink-muted)">${escHtml(rm.spec)}</div>
+              <div style="font-size:12px;color:var(--ink-secondary)">${escHtml(rm.impact)}</div>
             </div>
-            ` : ''}
-
-            <div class="grid-2" style="margin-bottom:14px">
-              ${(t.bottlenecks && t.bottlenecks.length) ? `
-              <div class="chain-stage-box">
-                <div style="font-weight:700;font-size:13px;margin-bottom:8px;color:var(--down-text)">⚠ 供應鏈瓶頸・認證門檻與潛在風險</div>
-                <ul style="margin:0;padding-left:16px;font-size:12.5px;color:var(--ink-secondary);line-height:1.68">
-                  ${t.bottlenecks.map(b => `<li style="margin-bottom:5px">${escHtml(b)}</li>`).join('')}
-                </ul>
-              </div>` : ''}
-              ${(t.catalysts && t.catalysts.length) ? `
-              <div class="chain-stage-box">
-                <div style="font-weight:700;font-size:13px;margin-bottom:8px;color:var(--accent-ink)">✦ 近期關鍵催化劑與財報驗證指標</div>
-                <ul style="margin:0;padding-left:16px;font-size:12.5px;color:var(--ink-secondary);line-height:1.68">
-                  ${t.catalysts.map(c => `<li style="margin-bottom:5px">${escHtml(c)}</li>`).join('')}
-                </ul>
-              </div>` : ''}
-            </div>
-
-            <div style="border-top:1px solid var(--border-subtle);padding-top:14px">
-              <div style="font-size:13px;font-weight:600;margin-bottom:8px">供應鏈超額報酬 vs 加權大盤基準對照</div>
-              <div class="grid-3">
-                <div class="chain-stage-box">
-                  <div style="font-size:11px;color:var(--ink-muted)">近 5 日表現</div>
-                  <div class="num ${dirClass(t.vs0050.d5[0])}" style="font-size:17px;font-weight:700">${fmtPct(t.vs0050.d5[0])}</div>
-                  <div class="num" style="font-size:11px;color:var(--ink-muted)">大盤基準：${fmtPct(t.vs0050.d5[1])}</div>
-                </div>
-                <div class="chain-stage-box">
-                  <div style="font-size:11px;color:var(--ink-muted)">近 20 日表現</div>
-                  <div class="num ${dirClass(t.vs0050.d20[0])}" style="font-size:17px;font-weight:700">${fmtPct(t.vs0050.d20[0])}</div>
-                  <div class="num" style="font-size:11px;color:var(--ink-muted)">大盤基準：${fmtPct(t.vs0050.d20[1])}</div>
-                </div>
-                <div class="chain-stage-box">
-                  <div style="font-size:11px;color:var(--ink-muted)">近 60 日表現</div>
-                  <div class="num ${dirClass(t.vs0050.d60[0])}" style="font-size:17px;font-weight:700">${fmtPct(t.vs0050.d60[0])}</div>
-                  <div class="num" style="font-size:11px;color:var(--ink-muted)">大盤基準：${fmtPct(t.vs0050.d60[1])}</div>
-                </div>
-              </div>
-            </div>
-          </div>
+          `).join('')}
         </div>
+      </div>` : ''}
 
-        <div class="card" style="height:fit-content">
-          <div class="card-header">
-            <h2 class="card-title">上下游供應鏈毛利與護城河圖譜</h2>
-            <span class="card-meta">${constituents.length} 家台股核心廠商</span>
-          </div>
-          <div style="display:flex;flex-direction:column;gap:10px">
-            ${renderStageCard('上游', t.chain.up)}
-            <div style="text-align:center;color:var(--ink-muted);font-size:12px">↓ 關鍵設備・材料・晶片交付</div>
-            ${renderStageCard('中游', t.chain.mid)}
-            <div style="text-align:center;color:var(--ink-muted);font-size:12px">↓ 製造封測・次系統模組整合</div>
-            ${renderStageCard('下游', t.chain.down)}
-          </div>
+      <div id="td-risks" class="tip-drawer">
+        <div class="grid-2" style="margin-bottom:0">
+          ${(t.bottlenecks && t.bottlenecks.length) ? `
+          <div>
+            <div style="font-weight:700;color:var(--down-text);margin-bottom:6px">⚠ 瓶頸與風險</div>
+            <ul style="margin:0;padding-left:16px">${t.bottlenecks.map(b => `<li style="margin-bottom:4px">${escHtml(b)}</li>`).join('')}</ul>
+          </div>` : ''}
+          ${(t.catalysts && t.catalysts.length) ? `
+          <div>
+            <div style="font-weight:700;color:var(--accent-ink);margin-bottom:6px">✦ 近期催化劑</div>
+            <ul style="margin:0;padding-left:16px">${t.catalysts.map(c => `<li style="margin-bottom:4px">${escHtml(c)}</li>`).join('')}</ul>
+          </div>` : ''}
+        </div>
+      </div>
+
+      <section class="card" style="margin-bottom:16px">
+        <div class="card-header">
+          <h2 class="card-title">上中下游供應鏈圖譜</h2>
+          <span class="card-meta num">${constituents.length} 檔核心成分股（多頭 ${t.bullMemberCount || 0} 檔）</span>
+        </div>
+        <div class="grid-3">
+          ${renderStageCard('上游', t.chain.up, 1)}
+          ${renderStageCard('中游', t.chain.mid, 2)}
+          ${renderStageCard('下游', t.chain.down, 3)}
         </div>
       </section>
 
-      <section class="card" style="margin-bottom:18px">
+      <section class="card" style="margin-bottom:16px">
         <div class="card-header">
-          <h2 class="card-title">供應鏈成分股實盤行情・均線多空・月營收與法人籌碼全表</h2>
-          <span class="card-meta">點擊任一個股檢視四線均線、融資融券與專屬定位</span>
+          <h2 class="card-title">成分股報價與籌碼</h2>
+          <span class="card-meta">點擊個股查看 K 線與五檔</span>
         </div>
         <div class="table-wrap">
           <table class="data-table sticky-stock">
@@ -1430,7 +1414,7 @@
                 <th class="right">月營收 YoY</th>
                 <th class="right">PE / 營益率</th>
                 <th class="right">外資 / 投信(張)</th>
-                <th>供應鏈核心定位與競爭壁壘</th>
+                <th>定位</th>
               </tr>
             </thead>
             <tbody>
@@ -1449,7 +1433,7 @@
                     <span class="${dirClass(s.foreignNet)}">${s.foreignNet > 0 ? '+' : ''}${s.foreignNet.toLocaleString()}</span> /
                     <span class="${dirClass(s.trustNet)}">${s.trustNet > 0 ? '+' : ''}${s.trustNet.toLocaleString()}</span>
                   </td>
-                  <td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;color:var(--ink-secondary)">${escHtml(s.memo)}</td>
+                  <td style="max-width:210px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink-secondary)">${escHtml(s.memo)}</td>
                 </tr>
               `).join('')}
             </tbody>
@@ -1458,10 +1442,10 @@
       </section>
 
       ${themeNews.length ? `
-      <section class="card" style="margin-bottom:18px">
+      <section class="card" style="margin-bottom:16px">
         <div class="card-header">
-          <h2 class="card-title">此供應鏈最新新聞與公開資訊觀測站重訊（${themeNews.length}）</h2>
-          <button class="seg-btn" data-goto-theme-news="${t.slug}">前往新聞中心 ›</button>
+          <h2 class="card-title">關聯新聞 &amp; 重訊（${themeNews.length}）</h2>
+          <button class="seg-btn" data-goto-theme-news="${t.slug}">全部 ›</button>
         </div>
         <div class="grid-2" style="margin-bottom:0">
           ${themeNews.map(renderNewsCardHtml).join('')}
@@ -1471,22 +1455,31 @@
 
       <section class="card">
         <div class="card-header">
-          <h2 class="card-title">深度產業研究報告與筆記（${allNotes.length}）</h2>
-          <button class="seg-btn" data-goto-notes="${t.slug}">前往筆記中心撰寫 ›</button>
+          <h2 class="card-title">投研報告（${allNotes.length}）</h2>
+          <button class="seg-btn" data-goto-notes="${t.slug}">筆記中心 ›</button>
         </div>
         ${allNotes.length === 0
-          ? `<p style="color:var(--ink-muted);margin:0">目前尚無此題材專屬筆記，可點擊右上角新增您的研究觀點。</p>`
-          : `<div style="display:flex;flex-direction:column;gap:14px">
-              ${allNotes.map(n => `
+          ? `<p style="color:var(--ink-muted);margin:0">尚無專屬筆記。</p>`
+          : `<div style="display:flex;flex-direction:column;gap:10px">
+              ${allNotes.map((n, idx) => {
+                const raw = String(n.content || '').replace(/\s+/g, ' ').trim();
+                const isLong = raw.length > 130;
+                const drawerId = `td-note-body-${idx}`;
+                return `
                 <div class="chain-stage-box">
-                  <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--ink-muted);margin-bottom:6px;flex-wrap:wrap;gap:8px">
-                    <span>${escHtml(n.author)} ${n.readMin ? `・${escHtml(n.readMin)}` : ''}</span>
-                    <span class="num">${escHtml(n.date)}</span>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                    <div style="font-weight:700;font-size:15px">${escHtml(n.title)}</div>
+                    <div style="display:flex;align-items:center;gap:6px">
+                      <span class="num" style="font-size:11.5px;color:var(--ink-muted)">${escHtml(n.date)}</span>
+                      ${isLong ? `<button type="button" class="tip-btn" data-tip-target="${drawerId}">📖 展開報告</button>` : ''}
+                    </div>
                   </div>
-                  <div style="font-weight:700;font-size:16px;margin-bottom:8px">${escHtml(n.title)}</div>
-                  <div class="note-body-formatted">${formatDeepNoteContent(n.content)}</div>
-                </div>
-              `).join('')}
+                  ${isLong
+                    ? `<div style="font-size:12.5px;color:var(--ink-muted);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(raw.slice(0, 95))}…</div>
+                       <div id="${drawerId}" class="tip-drawer note-body-formatted" style="margin-top:8px;margin-bottom:0">${formatDeepNoteContent(n.content)}</div>`
+                    : `<div class="note-body-formatted" style="margin-top:6px">${formatDeepNoteContent(n.content)}</div>`}
+                </div>`;
+              }).join('')}
             </div>`
         }
       </section>
@@ -1538,26 +1531,31 @@
     });
 
     return `
-      <div class="page-header">
-        <div class="page-eyebrow">全市場量化選股 / 涵蓋 ${D.stocks.length.toLocaleString()} 檔上市櫃標的・40 項多空因子</div>
-        <h1 class="page-title">InvestDog 多頭趨勢 &amp; 空頭破底多因子量化選股</h1>
-        <p class="page-subtitle">結合 60 日真實四線均線（多頭排列／空頭排列／均線糾結突破與破位）、RSI14、月線乖離、三大法人、融資融券軋空／殺融資與 MOPS 實質營收營益率。</p>
+      <div class="page-bar">
+        <div class="page-bar-left">
+          <h1 class="page-bar-title">多因子量化選股</h1>
+          <span class="tag-pill num">${D.screenerRules.length} 因子</span>
+        </div>
+        <button type="button" class="tip-btn" data-tip-target="tip-screener">ⓘ 因子說明</button>
+      </div>
+      <div id="tip-screener" class="tip-drawer">
+        結合四線均線（多頭／空頭排列與糾結突破）、RSI14、月線乖離、三大法人、融資融券軋空／殺融資與 MOPS 月營收營益率進行交集／聯集篩選。
       </div>
 
-      <div class="card" style="margin-bottom:14px;padding:14px 18px">
-        <div style="display:flex;flex-direction:column;gap:9px">
+      <div class="card" style="margin-bottom:14px;padding:12px 16px">
+        <div style="display:flex;flex-direction:column;gap:8px">
           <div class="chip-scroll" style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
-            <span style="font-size:12px;color:var(--up-text);font-weight:700">▲ 多頭趨勢策略：</span>
+            <span style="font-size:12px;color:var(--up-text);font-weight:700">▲ 多頭：</span>
             ${D.screenerPresets.map((p, idx) => p.group === 'bull'
-              ? `<button class="preset-pill bull" data-preset="${idx}">${escHtml(p.name)}</button>` : ''
+              ? `<button class="preset-pill bull" data-preset="${idx}">${escHtml(p.name.replace(/^多頭\s*[｜|]\s*/, ''))}</button>` : ''
             ).join('')}
           </div>
           <div class="chip-scroll" style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
-            <span style="font-size:12px;color:var(--down-text);font-weight:700">▼ 空頭破底／避險策略：</span>
+            <span style="font-size:12px;color:var(--down-text);font-weight:700">▼ 空頭：</span>
             ${D.screenerPresets.map((p, idx) => p.group === 'bear'
-              ? `<button class="preset-pill bear" data-preset="${idx}">${escHtml(p.name)}</button>` : ''
+              ? `<button class="preset-pill bear" data-preset="${idx}">${escHtml(p.name.replace(/^空頭\s*[｜|]\s*/, ''))}</button>` : ''
             ).join('')}
-            <span style="font-size:12px;color:var(--accent-ink);font-weight:700;margin-left:6px">✦ 反轉與價值：</span>
+            <span style="font-size:12px;color:var(--accent-ink);font-weight:700;margin-left:6px">✦ 價值：</span>
             ${D.screenerPresets.map((p, idx) => p.group === 'value'
               ? `<button class="preset-pill value" data-preset="${idx}">${escHtml(p.name)}</button>` : ''
             ).join('')}
@@ -1729,34 +1727,39 @@
     const mopsCnt = allNews.filter(n => n.kind === 'mops').length;
 
     return `
-      <div class="page-header">
-        <div class="page-eyebrow">即時產業情報 / 每日自動同步台灣財經媒體與公開資訊觀測站（MOPS）</div>
-        <h1 class="page-title">台股產業鏈即時新聞 &amp; 上市櫃重大訊息中心</h1>
-        <p class="page-subtitle">每次盤後排程自動聚合最新財經新聞與官方重訊（法說會、自結營收獲利、擴廠資本支出、股利庫藏股），並自動標註受影響之供應鏈與個股即時行情。</p>
+      <div class="page-bar">
+        <div class="page-bar-left">
+          <h1 class="page-bar-title">新聞與重大訊息</h1>
+          <span class="tag-pill num">${allNews.length} 則</span>
+        </div>
+        <button type="button" class="tip-btn" data-tip-target="tip-news">ⓘ 說明</button>
+      </div>
+      <div id="tip-news" class="tip-drawer">
+        自動聚合台灣財經媒體與公開資訊觀測站（MOPS）重大訊息，並標註關聯供應鏈與個股即時行情。
       </div>
 
       <div class="card">
         <div class="filter-toolbar" style="margin-bottom:12px">
           <div class="filter-row">
             <div class="seg-group">
-              <button class="seg-btn ${state.newsKind === 'all' ? 'active' : ''}" data-nkind="all">全部動態 (${allNews.length})</button>
-              <button class="seg-btn ${state.newsKind === 'media' ? 'active' : ''}" data-nkind="media">財經媒體新聞 (${mediaCnt})</button>
-              <button class="seg-btn ${state.newsKind === 'mops' ? 'active' : ''}" data-nkind="mops">官方重大訊息 MOPS (${mopsCnt})</button>
+              <button class="seg-btn ${state.newsKind === 'all' ? 'active' : ''}" data-nkind="all">全部 (${allNews.length})</button>
+              <button class="seg-btn ${state.newsKind === 'media' ? 'active' : ''}" data-nkind="media">財經媒體 (${mediaCnt})</button>
+              <button class="seg-btn ${state.newsKind === 'mops' ? 'active' : ''}" data-nkind="mops">官方重訊 (${mopsCnt})</button>
             </div>
-            <input id="news-search-input" class="input-field" style="min-width:240px" type="search" placeholder="搜尋新聞關鍵字、公司名稱或代號..." value="${escHtml(state.newsQuery)}" />
+            <input id="news-search-input" class="input-field" style="min-width:220px" type="search" placeholder="搜尋關鍵字或代號..." value="${escHtml(state.newsQuery)}" />
           </div>
-          <span class="card-meta">符合：<strong class="num">${filtered.length}</strong> 則</span>
+          <span class="card-meta num">${filtered.length} 則</span>
         </div>
 
-        <div class="filter-row chip-scroll" style="margin-bottom:16px">
+        <div class="filter-row chip-scroll" style="margin-bottom:14px">
           <button class="seg-btn ${state.newsTheme === '全部' ? 'active' : ''}" data-ntheme="全部">全部題材</button>
           ${D.themes.map(t => `
-            <button class="seg-btn ${state.newsTheme === t.slug ? 'active' : ''}" data-ntheme="${t.slug}">${escHtml(t.name.split('（')[0].split(' ')[0])}</button>
+            <button class="seg-btn ${state.newsTheme === t.slug ? 'active' : ''}" data-ntheme="${t.slug}">${escHtml(shortName(t))}</button>
           `).join('')}
         </div>
 
         ${filtered.length === 0
-          ? `<p style="color:var(--ink-muted);padding:24px 0;text-align:center">目前無符合此篩選條件之新聞或重大訊息。</p>`
+          ? `<p style="color:var(--ink-muted);padding:24px 0;text-align:center">無符合篩選條件之新聞或重訊。</p>`
           : `<div class="grid-2" style="margin-bottom:0">${filtered.map(renderNewsCardHtml).join('')}</div>`
         }
       </div>
@@ -1769,63 +1772,68 @@
     );
 
     return `
-      <div class="page-header">
-        <div class="page-eyebrow">InvestDog 深度智庫 / 機構級長篇產業分析與量化實戰報告</div>
-        <h1 class="page-title">InvestDog 深度產業分析與投研筆記</h1>
-        <p class="page-subtitle">包含每日盤後自動生成之「全市場多空均線結構日報」及 10+ 篇供應鏈技術規格、單機價值量（BOM）與毛利護城河深度報告，並支援新增您的專屬研究筆記。</p>
+      <div class="page-bar">
+        <div class="page-bar-left">
+          <h1 class="page-bar-title">投研筆記</h1>
+          <span class="tag-pill num">${state.customNotes.length + D.initialNotes.length} 篇</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px">
+          <button type="button" class="tip-btn" data-tip-target="note-editor-drawer">➕ 新增筆記</button>
+        </div>
       </div>
 
-      <div class="grid-main-side">
-        <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
-          <div class="filter-row chip-scroll">
-            <button class="seg-btn ${state.noteFilter === '全部' ? 'active' : ''}" data-nfilter="全部">全部深度報告 (${state.customNotes.length + D.initialNotes.length})</button>
-            ${D.themes.map(t => `
-              <button class="seg-btn ${state.noteFilter === t.slug ? 'active' : ''}" data-nfilter="${t.slug}">${escHtml(t.name.split('（')[0])}</button>
-            `).join('')}
-          </div>
-
-          ${allNotes.map(n => {
-            const th = getTheme(n.themeSlug);
-            const isCustom = String(n.id).startsWith('custom-');
-            return `<article class="card">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap">
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                  ${th ? `<button class="tag-pill accent" style="cursor:pointer" data-open-theme="${th.slug}">${escHtml(th.name)} ›</button>` : ''}
-                  <span style="font-size:12px;color:var(--ink-muted)">${escHtml(n.author)}</span>
-                  ${n.readMin ? `<span class="tag-pill">${escHtml(n.readMin)}</span>` : ''}
-                </div>
-                <div style="display:flex;align-items:center;gap:8px">
-                  <span class="num" style="font-size:12px;color:var(--ink-muted)">${escHtml(n.date)}</span>
-                  ${isCustom ? `<button class="seg-btn" data-del-note="${n.id}">刪除</button>` : ''}
-                </div>
-              </div>
-              <h2 style="margin:0 0 10px;font-size:18px;line-height:1.4">${escHtml(n.title)}</h2>
-              ${(n.tags && n.tags.length) ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${n.tags.map(tg => `<span class="tag-pill"># ${escHtml(tg)}</span>`).join('')}</div>` : ''}
-              <div class="note-body-formatted">${formatDeepNoteContent(n.content)}</div>
-            </article>`;
-          }).join('')}
-        </div>
-
-        <aside class="card" style="height:fit-content;position:sticky;top:116px">
-          <h2 class="card-title" style="margin-bottom:12px">撰寫個人研究筆記</h2>
-          <form id="add-note-form" style="display:flex;flex-direction:column;gap:10px">
+      <div id="note-editor-drawer" class="tip-drawer">
+        <form id="add-note-form" style="display:flex;flex-direction:column;gap:10px">
+          <div class="grid-2" style="margin-bottom:0;gap:10px">
             <div>
-              <label style="font-size:12px;color:var(--ink-muted);display:block;margin-bottom:4px">關聯產業供應鏈</label>
+              <label style="font-size:12px;color:var(--ink-muted);display:block;margin-bottom:4px">關聯供應鏈</label>
               <select id="note-theme-select" class="input-field" style="width:100%;border-radius:var(--radius-sm)">
-                ${D.themes.map(t => `<option value="${t.slug}" ${state.noteFilter === t.slug ? 'selected' : ''}>${escHtml(t.name)}</option>`).join('')}
+                ${D.themes.map(t => `<option value="${t.slug}" ${state.noteFilter === t.slug ? 'selected' : ''}>${escHtml(shortName(t))}</option>`).join('')}
               </select>
             </div>
             <div>
-              <label style="font-size:12px;color:var(--ink-muted);display:block;margin-bottom:4px">筆記標題</label>
-              <input id="note-title-input" class="input-field" style="width:100%;border-radius:var(--radius-sm)" required placeholder="例如：CoWoS 設備廠合約負債與驗收追蹤" />
+              <label style="font-size:12px;color:var(--ink-muted);display:block;margin-bottom:4px">標題</label>
+              <input id="note-title-input" class="input-field" style="width:100%;border-radius:var(--radius-sm)" required placeholder="例：CoWoS 設備驗收與目標價追蹤" />
             </div>
-            <div>
-              <label style="font-size:12px;color:var(--ink-muted);display:block;margin-bottom:4px">深度觀點與多空進出紀律</label>
-              <textarea id="note-body-input" rows="6" class="input-field" style="width:100%;border-radius:var(--radius-sm);resize:vertical" required placeholder="可使用【核心結論】分段落記錄催化劑、目標估值或停損紀律（自動保存於本機瀏覽器）..."></textarea>
+          </div>
+          <textarea id="note-body-input" rows="4" class="input-field" style="width:100%;border-radius:var(--radius-sm);resize:vertical" required placeholder="記錄催化劑、估值或進出紀律（自動保存於本機瀏覽器）..."></textarea>
+          <div><button type="submit" class="btn-primary">儲存筆記</button></div>
+        </form>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
+        <div class="filter-row chip-scroll">
+          <button class="seg-btn ${state.noteFilter === '全部' ? 'active' : ''}" data-nfilter="全部">全部 (${state.customNotes.length + D.initialNotes.length})</button>
+          ${D.themes.map(t => `
+            <button class="seg-btn ${state.noteFilter === t.slug ? 'active' : ''}" data-nfilter="${t.slug}">${escHtml(shortName(t))}</button>
+          `).join('')}
+        </div>
+
+        ${allNotes.map((n, idx) => {
+          const th = getTheme(n.themeSlug);
+          const isCustom = String(n.id).startsWith('custom-');
+          const raw = String(n.content || '').replace(/\s+/g, ' ').trim();
+          const isLong = raw.length > 140;
+          const drawerId = `note-full-body-${idx}`;
+          return `<article class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                ${th ? `<button class="tag-pill accent" style="cursor:pointer" data-open-theme="${th.slug}">${escHtml(shortName(th))} ›</button>` : ''}
+                ${n.readMin ? `<span class="tag-pill">${escHtml(n.readMin)}</span>` : ''}
+              </div>
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="num" style="font-size:12px;color:var(--ink-muted)">${escHtml(n.date)}</span>
+                ${isLong ? `<button type="button" class="tip-btn" data-tip-target="${drawerId}">📖 展開報告</button>` : ''}
+                ${isCustom ? `<button class="seg-btn" data-del-note="${n.id}">刪除</button>` : ''}
+              </div>
             </div>
-            <button type="submit" class="btn-primary">儲存至 InvestDog 筆記</button>
-          </form>
-        </aside>
+            <h2 style="margin:0;font-size:16.5px;line-height:1.38">${escHtml(n.title)}</h2>
+            ${isLong
+              ? `<div style="font-size:12.5px;color:var(--ink-muted);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(raw.slice(0, 110))}…</div>
+                 <div id="${drawerId}" class="tip-drawer note-body-formatted" style="margin-top:10px;margin-bottom:0">${formatDeepNoteContent(n.content)}</div>`
+              : `<div class="note-body-formatted" style="margin-top:8px">${formatDeepNoteContent(n.content)}</div>`}
+          </article>`;
+        }).join('')}
       </div>
     `;
   }
@@ -1836,27 +1844,32 @@
     const avgPct = myStocks.length ? (myStocks.reduce((s, x) => s + x.pct, 0) / myStocks.length) : 0;
 
     return `
-      <div class="page-header">
-        <div class="page-eyebrow">個人中心 / InvestDog 自選投資組合追蹤</div>
-        <h1 class="page-title">我的觀察清單</h1>
-        <p class="page-subtitle">可從全市場 ${D.stocks.length.toLocaleString()} 檔個股／ETF 中標記星號（★）追蹤；自選股今日平均表現 <strong class="num ${dirClass(avgPct)}">${fmtPct(avgPct)}</strong>。</p>
+      <div class="page-bar">
+        <div class="page-bar-left">
+          <h1 class="page-bar-title">我的自選</h1>
+          <span class="tag-pill num">今日平均 <strong class="${dirClass(avgPct)}">${fmtPct(avgPct)}</strong></span>
+        </div>
+        <button type="button" class="tip-btn" data-tip-target="tip-watch">ⓘ 說明</button>
+      </div>
+      <div id="tip-watch" class="tip-drawer">
+        點擊全站任一表格或供應鏈的「★」即可加入或移除自選（清單自動保存於本機瀏覽器）。
       </div>
 
-      <section class="card" style="margin-bottom:18px">
+      <section class="card" style="margin-bottom:16px">
         <div class="card-header">
-          <h2 class="card-title">追蹤中的產業供應鏈（${myThemes.length}）</h2>
-          <button class="seg-btn" data-goto-themes="1">探索 20 大供應鏈 ›</button>
+          <h2 class="card-title">追蹤供應鏈（${myThemes.length}）</h2>
+          <button class="seg-btn" data-goto-themes="1">全部供應鏈 ›</button>
         </div>
         ${myThemes.length === 0
-          ? `<p style="color:var(--ink-muted);margin:0">尚未追蹤任何題材，請至「產業」頁面點擊星號加入。</p>`
+          ? `<p style="color:var(--ink-muted);margin:0">尚未追蹤題材，可至「產業」頁點擊 ★ 加入。</p>`
           : `<div class="grid-3">
               ${myThemes.map(t => `
                 <div class="chain-stage-box" style="cursor:pointer" data-open-theme="${t.slug}">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px">
-                    <strong>${escHtml(t.name)}</strong>
+                    <strong>${escHtml(shortName(t))}</strong>
                     <span class="${badgeClass(t.pct)} num">${fmtPct(t.pct)}</span>
                   </div>
-                  <div style="font-size:12px;color:var(--ink-muted)">20日 <span class="num ${dirClass(t.pct20d)}">${fmtPct(t.pct20d)}</span>・多頭 ${t.bullMemberCount || 0}/${t.constituentCount || 0} 家</div>
+                  <div style="font-size:12px;color:var(--ink-muted)">20日 <span class="num ${dirClass(t.pct20d)}">${fmtPct(t.pct20d)}</span>・多頭 ${t.bullMemberCount || 0}/${t.constituentCount || 0}</div>
                 </div>
               `).join('')}
             </div>`
@@ -1865,24 +1878,23 @@
 
       <section class="card">
         <div class="card-header">
-          <h2 class="card-title">自選個股／ETF 多空與籌碼監控（${myStocks.length}）</h2>
-          <span class="card-meta">資料自動保存於本機瀏覽器</span>
+          <h2 class="card-title">自選個股／ETF（${myStocks.length}）</h2>
         </div>
         ${myStocks.length === 0
-          ? `<p style="color:var(--ink-muted);margin:0">尚未加入自選股，點擊任一表格的「★」即可加入追蹤。</p>`
+          ? `<p style="color:var(--ink-muted);margin:0">尚未加入自選股，點擊任一表格的 ★ 即可加入。</p>`
           : `<div class="table-wrap">
               <table class="data-table sticky-stock">
                 <thead>
                   <tr>
-                    <th>移除</th>
+                    <th>★</th>
                     <th>個股</th>
-                    <th class="right">收盤價</th>
-                    <th class="right">今日漲跌</th>
-                    <th>均線多空架構</th>
+                    <th class="right">成交價</th>
+                    <th class="right">漲跌幅</th>
+                    <th>均線架構</th>
                     <th class="right">月營收 YoY</th>
-                    <th class="right">外資 / 投信(張)</th>
-                    <th class="right">融資增減 / 券資比</th>
-                    <th class="right">真實20日走勢</th>
+                    <th class="right">外資 / 投信</th>
+                    <th class="right">融資 / 券資比</th>
+                    <th class="right">20日走勢</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1920,85 +1932,73 @@
     ).slice(0, 4);
 
     body.innerHTML = `
-      <div style="padding:20px 24px">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
+      <div style="padding:18px 22px">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
           <div>
-            <div style="font-size:12px;color:var(--ink-muted)">${s.market}・${escHtml(s.sector)}・市值約 ${s.mcapB.toLocaleString()} 億（資料日 ${D.DATA_DATE}）</div>
-            <h2 style="margin:4px 0;font-size:22px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <div style="font-size:11.5px;color:var(--ink-muted)">${s.market}・${escHtml(s.sector)}・市值 ${s.mcapB.toLocaleString()}億</div>
+            <h2 style="margin:3px 0;font-size:21px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <span>${escHtml(s.name)}</span>
-              <span class="stock-ticker" style="font-size:16px">${s.ticker}</span>
+              <span class="stock-ticker" style="font-size:15.5px">${s.ticker}</span>
               <span id="modal-live-trend">${trendBadgeHtml(s.trendState)}</span>
             </h2>
           </div>
-          <div style="display:flex;align-items:center;gap:8px">
+          <div style="display:flex;align-items:center;gap:6px">
             <button class="seg-btn ${isStockStarred(s.ticker) ? 'active' : ''}" id="modal-star-btn">
-              ${isStockStarred(s.ticker) ? '★ 已自選' : '☆ 加入自選'}
+              ${isStockStarred(s.ticker) ? '★ 自選' : '☆ 自選'}
             </button>
             <button class="icon-btn" id="close-stock-modal" aria-label="關閉">✕</button>
           </div>
         </div>
 
-        <div style="display:flex;align-items:baseline;gap:14px;margin:10px 0 14px;flex-wrap:wrap">
-          <span id="modal-live-price" class="num ${dirClass(s.pct)}" style="font-size:28px;font-weight:800">${s.close.toLocaleString()}</span>
-          <span id="modal-live-pct"><span class="${badgeClass(s.pct)} num" style="font-size:14px">${fmtPct(s.pct)}</span></span>
-          <span style="font-size:12px;color:var(--ink-muted)">
-            5日 <strong class="num ${dirClass(s.pct5d)}">${fmtPct(s.pct5d)}</strong>｜
-            20日 <strong class="num ${dirClass(s.pct20d)}">${fmtPct(s.pct20d)}</strong>｜
-            60日 <strong class="num ${dirClass(s.pct60d)}">${fmtPct(s.pct60d)}</strong>
+        <div style="display:flex;align-items:baseline;gap:12px;margin:8px 0 12px;flex-wrap:wrap">
+          <span id="modal-live-price" class="num ${dirClass(s.pct)}" style="font-size:27px;font-weight:800">${s.close.toLocaleString()}</span>
+          <span id="modal-live-pct"><span class="${badgeClass(s.pct)} num" style="font-size:13.5px">${fmtPct(s.pct)}</span></span>
+          <span style="font-size:11.5px;color:var(--ink-muted)" class="num">
+            5日 <strong class="${dirClass(s.pct5d)}">${fmtPct(s.pct5d)}</strong>｜20日 <strong class="${dirClass(s.pct20d)}">${fmtPct(s.pct20d)}</strong>｜60日 <strong class="${dirClass(s.pct60d)}">${fmtPct(s.pct60d)}</strong>｜RSI <strong>${s.rsi14}</strong>
           </span>
-          <div style="margin-left:auto">${renderSparkline(s.spark20d, s.pct20d, 145, 36)}</div>
+          <div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">
+            ${s.memo ? `<button type="button" class="tip-btn" data-tip-target="modal-tip-memo">💡 產業評析</button>` : ''}
+            ${stockNews.length ? `<button type="button" class="tip-btn" data-tip-target="modal-tip-news">📰 相關新聞 (${stockNews.length})</button>` : ''}
+          </div>
         </div>
 
-        <div class="ma-strip">
-          <div class="chain-stage-box" style="padding:9px 12px"><div style="font-size:11px;color:var(--ink-muted)">5日 / 10日均線</div><strong class="num">${s.ma5} / ${s.ma10}</strong></div>
-          <div class="chain-stage-box" style="padding:9px 12px"><div style="font-size:11px;color:var(--ink-muted)">20日月線 (乖離)</div><strong class="num">${s.ma20} (<span class="${dirClass(s.bias20)}">${s.bias20 > 0 ? '+' : ''}${s.bias20}%</span>)</strong></div>
-          <div class="chain-stage-box" style="padding:9px 12px"><div style="font-size:11px;color:var(--ink-muted)">60日季線</div><strong class="num">${s.ma60} (${s.ma60Above ? '站上' : '跌破'})</strong></div>
-          <div class="chain-stage-box" style="padding:9px 12px"><div style="font-size:11px;color:var(--ink-muted)">RSI(14) 強弱指標</div><strong class="num">${s.rsi14}</strong></div>
-        </div>
-
-        <div id="stock-modal-live-panel"></div>
-
-        <p style="margin:0 0 14px;padding:12px 14px;background:var(--bg-surface-2);border-radius:var(--radius-md);color:var(--ink-secondary);font-size:13.5px;line-height:1.68">
-          <strong style="color:var(--ink-primary)">InvestDog 供應鏈與基本面評析：</strong>${escHtml(s.memo)}
-        </p>
-
-        <div class="grid-3" style="margin-bottom:14px">
-          <div class="chain-stage-box"><div style="font-size:11px;color:var(--ink-muted)">成交值 / 5日量比</div><strong class="num">${s.turnoverB.toFixed(2)} 億 (${s.volRatio}x)</strong></div>
-          <div class="chain-stage-box"><div style="font-size:11px;color:var(--ink-muted)">本益比 / 股價淨值比</div><strong class="num">${s.pe > 0 ? `${s.pe}x` : '-'} / ${s.pb > 0 ? `${s.pb}x` : '-'}</strong></div>
-          <div class="chain-stage-box"><div style="font-size:11px;color:var(--ink-muted)">現金殖利率 / ROE</div><strong class="num">${s.yield}% / ${s.roe}%</strong></div>
-          <div class="chain-stage-box"><div style="font-size:11px;color:var(--ink-muted)">單月營收 YoY / MoM</div><strong class="num ${dirClass(s.revYoY)}">${s.revYoY > 0 ? '+' : ''}${s.revYoY}%</strong> / <strong class="num ${dirClass(s.revMoM)}">${s.revMoM > 0 ? '+' : ''}${s.revMoM}%</strong></div>
-          <div class="chain-stage-box"><div style="font-size:11px;color:var(--ink-muted)">財報累計 EPS / 營益率</div><strong class="num">${s.eps} 元 / ${s.opMargin}%</strong></div>
-          <div class="chain-stage-box"><div style="font-size:11px;color:var(--ink-muted)">外資 / 投信今日買賣超</div><strong class="num ${dirClass(s.foreignNet)}">${s.foreignNet > 0 ? '+' : ''}${s.foreignNet.toLocaleString()}</strong> / <strong class="num ${dirClass(s.trustNet)}">${s.trustNet > 0 ? '+' : ''}${s.trustNet.toLocaleString()} 張</strong></div>
-          <div class="chain-stage-box"><div style="font-size:11px;color:var(--ink-muted)">融資餘額 (今日增減)</div><strong class="num">${s.marginBal.toLocaleString()} (<span class="${dirClass(s.marginDiff)}">${s.marginDiff > 0 ? '+' : ''}${s.marginDiff.toLocaleString()}</span>) 張</strong></div>
-          <div class="chain-stage-box"><div style="font-size:11px;color:var(--ink-muted)">融券餘額 / 券資比</div><strong class="num">${s.shortBal.toLocaleString()} 張 (${s.shortMarginRatio}%)</strong></div>
-          <div class="chain-stage-box"><div style="font-size:11px;color:var(--ink-muted)">觸發訊號</div><div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:2px">${(s.signals || []).map(g => `<span class="tag-pill">${escHtml(g)}</span>`).join('')}</div></div>
-        </div>
-
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:${stockNews.length ? '14px' : '0'}">
-          <span style="font-size:12px;color:var(--ink-muted)">關聯產業供應鏈：</span>
-          ${belongingThemes.length
-            ? belongingThemes.map(t => `<button class="tag-pill accent" style="cursor:pointer" data-modal-theme="${t.slug}">${escHtml(t.name)} ${fmtPct(t.pct)} ›</button>`).join('')
-            : `<span class="tag-pill">${escHtml(s.sector)}</span>`}
-        </div>
+        ${s.memo ? `<div id="modal-tip-memo" class="tip-drawer">${escHtml(s.memo)}</div>` : ''}
 
         ${stockNews.length ? `
-        <div style="border-top:1px solid var(--border-subtle);padding-top:12px">
-          <div style="font-size:12.5px;font-weight:700;color:var(--ink-secondary);margin-bottom:8px">相關即時新聞與官方重大訊息</div>
-          <div style="display:flex;flex-direction:column;gap:8px">
+        <div id="modal-tip-news" class="tip-drawer">
+          <div style="display:flex;flex-direction:column;gap:6px">
             ${stockNews.map(n => `
-              <div style="font-size:12.5px;display:flex;justify-content:space-between;gap:10px;padding:7px 10px;background:var(--bg-surface-2);border-radius:var(--radius-sm)">
+              <div style="font-size:12px;display:flex;justify-content:space-between;gap:8px">
                 <a href="${escHtml(n.url || '#')}" target="_blank" rel="noopener noreferrer" style="color:var(--ink-primary)">${escHtml(n.title)} ↗</a>
                 <span class="num" style="color:var(--ink-muted);white-space:nowrap">${escHtml(n.time)}</span>
               </div>
             `).join('')}
           </div>
+        </div>` : ''}
+
+        <div id="stock-modal-live-panel"></div>
+
+        <div class="grid-3" style="margin-bottom:12px;gap:8px">
+          <div class="chain-stage-box" style="padding:9px 11px"><div style="font-size:11px;color:var(--ink-muted)">成交 / 量比</div><strong class="num">${s.turnoverB.toFixed(2)}億 (${s.volRatio}x)</strong></div>
+          <div class="chain-stage-box" style="padding:9px 11px"><div style="font-size:11px;color:var(--ink-muted)">PE / PB / 殖利率</div><strong class="num">${s.pe > 0 ? `${s.pe}x` : '-'} / ${s.pb > 0 ? `${s.pb}x` : '-'} / ${s.yield}%</strong></div>
+          <div class="chain-stage-box" style="padding:9px 11px"><div style="font-size:11px;color:var(--ink-muted)">月營收 YoY / MoM</div><strong class="num ${dirClass(s.revYoY)}">${s.revYoY > 0 ? '+' : ''}${s.revYoY}%</strong> / <strong class="num ${dirClass(s.revMoM)}">${s.revMoM > 0 ? '+' : ''}${s.revMoM}%</strong></div>
+          <div class="chain-stage-box" style="padding:9px 11px"><div style="font-size:11px;color:var(--ink-muted)">EPS / 營益率 / ROE</div><strong class="num">${s.eps}元 / ${s.opMargin}% / ${s.roe}%</strong></div>
+          <div class="chain-stage-box" style="padding:9px 11px"><div style="font-size:11px;color:var(--ink-muted)">外資 / 投信(張)</div><strong class="num ${dirClass(s.foreignNet)}">${s.foreignNet > 0 ? '+' : ''}${s.foreignNet.toLocaleString()}</strong> / <strong class="num ${dirClass(s.trustNet)}">${s.trustNet > 0 ? '+' : ''}${s.trustNet.toLocaleString()}</strong></div>
+          <div class="chain-stage-box" style="padding:9px 11px"><div style="font-size:11px;color:var(--ink-muted)">融資增減 / 券資比</div><strong class="num ${dirClass(s.marginDiff)}">${s.marginDiff > 0 ? '+' : ''}${s.marginDiff.toLocaleString()}張</strong> / <strong class="num">${s.shortMarginRatio}%</strong></div>
         </div>
-        ` : ''}
+
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          ${belongingThemes.map(t => `<button class="tag-pill accent" style="cursor:pointer" data-modal-theme="${t.slug}">${escHtml(shortName(t))} ${fmtPct(t.pct)} ›</button>`).join('')}
+          ${(s.signals || []).map(g => `<span class="tag-pill">${escHtml(g)}</span>`).join('')}
+        </div>
       </div>
     `;
 
     modal.classList.add('open');
-    if (window.InvestDogLive) window.InvestDogLive.mountStockModal(s.ticker);
+    if (window.InvestDogLive) {
+      window.InvestDogLive.bindTipToggles(body);
+      window.InvestDogLive.mountStockModal(s.ticker);
+    }
     document.getElementById('close-stock-modal').onclick = () => modal.classList.remove('open');
     document.getElementById('modal-star-btn').onclick = () => {
       toggleStockStar(s.ticker);

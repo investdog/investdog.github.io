@@ -2401,3 +2401,175 @@ body {
     font-size: 26px;
   }
 }
+
+/* ==========================================================================
+   Clean Minimal Layout, Interactive Prompt/Tip Buttons & Multi-Timeframe K-Line
+   ========================================================================== */
+:root {
+  --ma-5: #eab308;
+  --ma-10: #22d3ee;
+  --ma-20: #3b82f6;
+  --ma-60: #fb923c;
+}
+
+:root[data-theme='light'] {
+  --ma-5: #ca8a04;
+  --ma-10: #0891b2;
+  --ma-20: #2563eb;
+  --ma-60: #ea580c;
+}
+
+.subnav-bar.is-hidden {
+  display: none !important;
+}
+
+/* Compact 1-Line Page Header */
+.page-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+}
+
+.page-bar-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.page-bar-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+
+/* Interactive Prompt / Tip Toggle Button & Drawer */
+.tip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-2);
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.tip-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+  background: var(--bg-surface-3);
+}
+
+.tip-btn.active {
+  background: var(--accent-soft);
+  border-color: rgba(240, 138, 36, 0.4);
+  color: var(--accent-ink);
+}
+
+.tip-drawer {
+  display: none;
+  margin: 0 0 14px;
+  padding: 11px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.tip-drawer.open {
+  display: block;
+  animation: tipFadeIn 0.16s ease-out;
+}
+
+@keyframes tipFadeIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Multi-Timeframe K-Line & 4-MA Legend Bar */
+.kline-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ma-legend-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 11.5px;
+  margin-bottom: 6px;
+}
+
+.ma-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-2);
+  font-size: 11.5px;
+  cursor: pointer;
+  user-select: none;
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.ma-chip:hover {
+  border-color: var(--border-strong);
+}
+
+.ma-chip.off {
+  opacity: 0.38;
+}
+
+.ma-dot {
+  width: 8px;
+  height: 3px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.kline-ohlc-strip {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  min-height: 18px;
+  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+@media (max-width: 640px) {
+  .page-bar {
+    margin-bottom: 10px;
+  }
+  .page-bar-title {
+    font-size: 17.5px;
+  }
+  .ma-legend-bar {
+    gap: 5px 6px;
+  }
+  .ma-chip {
+    padding: 2px 7px;
+    font-size: 11px;
+  }
+}
