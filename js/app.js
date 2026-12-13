@@ -274,9 +274,133 @@
     }
   }
 
+  const navHistory = [];
+  let suppressNextPop = false;
+  const SECTION_LABELS = {
+    live: '即時',
+    focus: '大盤',
+    themes: '產業',
+    screener: '選股',
+    news: '新聞',
+    notes: '筆記',
+    watchlist: '自選'
+  };
+  const SUB_LABELS = {
+    market: '大盤',
+    allstocks: '全市場',
+    heatmap: '熱力圖',
+    movers: '強弱榜',
+    calendar: '行事曆',
+    list: '供應鏈',
+    detail: '圖譜'
+  };
+
+  function describeSnap(snap) {
+    if (!snap) return '上一頁';
+    if (snap.section === 'themes' && snap.subView === 'detail') {
+      const th = getTheme(snap.themeSlug);
+      return th ? shortName(th) : '供應鏈';
+    }
+    if (snap.section === 'focus' && snap.subView && SUB_LABELS[snap.subView]) {
+      return SUB_LABELS[snap.subView];
+    }
+    return SECTION_LABELS[snap.section] || '上一頁';
+  }
+
+  function hasOpenOverlay() {
+    if (document.getElementById('stock-modal')?.classList.contains('open')) return '關閉個股';
+    if (document.getElementById('search-modal')?.classList.contains('open')) return '關閉搜尋';
+    if (document.getElementById('assistant-drawer')?.classList.contains('open')) return '關閉助教';
+    return '';
+  }
+
+  function canGoBack() {
+    if (hasOpenOverlay()) return true;
+    if (navHistory.length > 0) return true;
+    if (state.section === 'themes' && state.subView === 'detail') return true;
+    if (state.section === 'focus' && state.subView !== 'market') return true;
+    return false;
+  }
+
+  function getBackLabel() {
+    const ov = hasOpenOverlay();
+    if (ov) return ov;
+    if (navHistory.length > 0) return `返回 ${describeSnap(navHistory[navHistory.length - 1])}`;
+    if (state.section === 'themes' && state.subView === 'detail') return '返回 供應鏈';
+    if (state.section === 'focus' && state.subView !== 'market') return '返回 大盤';
+    return '上一頁';
+  }
+
+  function goBack(fromPopState = false) {
+    const stockModal = document.getElementById('stock-modal');
+    if (stockModal?.classList.contains('open')) {
+      stockModal.classList.remove('open');
+      return true;
+    }
+    const searchModal = document.getElementById('search-modal');
+    if (searchModal?.classList.contains('open')) {
+      searchModal.classList.remove('open');
+      return true;
+    }
+    const drawer = document.getElementById('assistant-drawer');
+    if (drawer?.classList.contains('open')) {
+      drawer.classList.remove('open');
+      return true;
+    }
+
+    if (navHistory.length > 0) {
+      const prev = navHistory.pop();
+      state.section = prev.section;
+      state.subView = prev.subView;
+      state.themeSlug = prev.themeSlug;
+      if (prev.themeViewMode) state.themeViewMode = prev.themeViewMode;
+      renderApp();
+      window.scrollTo({ top: prev.scrollY || 0, behavior: 'auto' });
+      if (!fromPopState && window.history.state && window.history.state.idx > 0) {
+        suppressNextPop = true;
+        try { window.history.back(); } catch (_) { suppressNextPop = false; }
+      }
+      return true;
+    }
+
+    if (state.section === 'themes' && state.subView === 'detail') {
+      state.subView = 'list';
+      renderApp();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return true;
+    }
+    if (state.section === 'focus' && state.subView !== 'market') {
+      state.subView = 'market';
+      renderApp();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return true;
+    }
+    return false;
+  }
+
   function navigate(section, subView, slug) {
-    state.section = section;
+    const nextSection = section || state.section;
+    const nextSub = subView || (nextSection === 'focus' && state.section !== 'focus' ? 'market' : nextSection === 'themes' && state.section !== 'themes' ? 'list' : state.subView);
+    const nextSlug = slug || state.themeSlug;
+
+    const changed = nextSection !== state.section || nextSub !== state.subView || (nextSub === 'detail' && nextSlug !== state.themeSlug);
+    if (changed) {
+      navHistory.push({
+        section: state.section,
+        subView: state.subView,
+        themeSlug: state.themeSlug,
+        themeViewMode: state.themeViewMode,
+        scrollY: window.scrollY || 0
+      });
+      if (navHistory.length > 40) navHistory.shift();
+      try {
+        window.history.pushState({ idx: navHistory.length }, '');
+      } catch (_) {}
+    }
+
+    state.section = nextSection;
     if (subView) state.subView = subView;
+    else if (changed) state.subView = nextSub;
     if (slug) state.themeSlug = slug;
     window.scrollTo({ top: 0, behavior: 'smooth' });
     renderApp();
@@ -326,14 +450,13 @@
 
     subEl.querySelectorAll('[data-sub]').forEach(b => {
       b.addEventListener('click', () => {
-        state.subView = b.dataset.sub;
-        renderApp();
+        navigate('focus', b.dataset.sub);
       });
     });
     const btnCards = subEl.querySelector('[data-action="theme-cards"]');
-    if (btnCards) btnCards.addEventListener('click', () => { state.subView = 'list'; state.themeViewMode = 'cards'; renderApp(); });
+    if (btnCards) btnCards.addEventListener('click', () => { state.themeViewMode = 'cards'; if (state.subView === 'detail') navigate('themes', 'list'); else renderApp(); });
     const btnTable = subEl.querySelector('[data-action="theme-table"]');
-    if (btnTable) btnTable.addEventListener('click', () => { state.subView = 'list'; state.themeViewMode = 'table'; renderApp(); });
+    if (btnTable) btnTable.addEventListener('click', () => { state.themeViewMode = 'table'; if (state.subView === 'detail') navigate('themes', 'list'); else renderApp(); });
   }
 
   function renderMarketOverview() {
@@ -2434,19 +2557,147 @@
       if (state.section === 'focus' && state.subView === 'market') drawTaiexCanvas();
     });
 
+    window.addEventListener('popstate', () => {
+      if (suppressNextPop) {
+        suppressNextPop = false;
+        return;
+      }
+      goBack(true);
+    });
+
+    // 手機／平板「螢幕左往右滑回上一頁」手勢引擎（附左側滑出動態提示膠囊）
+    (function initSwipeBackGesture() {
+      const pill = document.createElement('div');
+      pill.id = 'swipe-back-pill';
+      pill.className = 'swipe-back-pill';
+      pill.setAttribute('aria-hidden', 'true');
+      pill.innerHTML = `<span class="swipe-back-arrow">‹</span><span id="swipe-back-label">上一頁</span>`;
+      document.body.appendChild(pill);
+      const lblEl = pill.querySelector('#swipe-back-label');
+
+      let active = false;
+      let locked = ''; // '' | 'h' | 'v'
+      let startX = 0;
+      let startY = 0;
+      let lastX = 0;
+      let startTs = 0;
+      const THRESHOLD = 66;
+
+      function hasScrolledHorizAncestor(el, sx) {
+        let cur = el;
+        while (cur && cur !== document.body) {
+          if (cur.tagName === 'CANVAS' || cur.tagName === 'INPUT' || cur.tagName === 'TEXTAREA' || cur.tagName === 'SELECT') {
+            return sx > 30;
+          }
+          if (cur.scrollWidth > cur.clientWidth + 6) {
+            const ov = getComputedStyle(cur).overflowX;
+            if (ov === 'auto' || ov === 'scroll') {
+              // 若橫向表格已往右捲動 (scrollLeft > 2)，優先讓使用者往左捲回表格起點
+              if (cur.scrollLeft > 2) return true;
+              // 若已在最左端 (scrollLeft <= 2)，在畫面左半側仍允許左往右滑返回上一頁
+              if (sx > 140) return true;
+            }
+          }
+          cur = cur.parentElement;
+        }
+        return false;
+      }
+
+      function hidePill() {
+        pill.classList.remove('visible', 'ready');
+        pill.style.transform = 'translate3d(0, -50%, 0)';
+      }
+
+      document.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1 || !canGoBack()) {
+          active = false;
+          return;
+        }
+        const t = e.touches[0];
+        if (t.clientX > window.innerWidth * 0.75) {
+          active = false;
+          return;
+        }
+        if (hasScrolledHorizAncestor(e.target, t.clientX)) {
+          active = false;
+          return;
+        }
+        active = true;
+        locked = '';
+        startX = t.clientX;
+        lastX = t.clientX;
+        startY = t.clientY;
+        startTs = Date.now();
+        if (lblEl) lblEl.textContent = getBackLabel();
+      }, { passive: true });
+
+      document.addEventListener('touchmove', (e) => {
+        if (!active || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        const dx = t.clientX - startX;
+        const dy = t.clientY - startY;
+        lastX = t.clientX;
+
+        if (!locked) {
+          if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+          if (dx > 0 && dx > Math.abs(dy) * 1.45) {
+            locked = 'h';
+          } else {
+            locked = 'v';
+            active = false;
+            hidePill();
+            return;
+          }
+        }
+
+        if (locked === 'h') {
+          if (dx <= 4) {
+            hidePill();
+            return;
+          }
+          const shift = Math.min(148, 118 + Math.min(30, (dx - 12) * 0.35));
+          pill.classList.add('visible');
+          pill.classList.toggle('ready', dx >= THRESHOLD);
+          pill.style.transform = `translate3d(${shift}px, -50%, 0)`;
+        }
+      }, { passive: true });
+
+      function finishGesture() {
+        if (!active) return;
+        const dx = lastX - startX;
+        const dt = Math.max(1, Date.now() - startTs);
+        const velocity = dx / dt;
+        const shouldGoBack = locked === 'h' && (dx >= THRESHOLD || (dx >= 42 && velocity > 0.45));
+        active = false;
+        locked = '';
+        hidePill();
+        if (shouldGoBack) {
+          goBack(false);
+        }
+      }
+
+      document.addEventListener('touchend', finishGesture, { passive: true });
+      document.addEventListener('touchcancel', () => {
+        active = false;
+        locked = '';
+        hidePill();
+      }, { passive: true });
+    })();
+
     if (window.location.hash === '#live') {
       state.section = 'live';
     }
-    renderApp();
     if (window.InvestDogLive) {
       window.InvestDogLive.init({
         state,
         navigate,
+        goBack,
         openStockModal,
         toggleStockStar,
         isStockStarred,
         renderApp
       });
     }
+    renderApp();
   });
 })();

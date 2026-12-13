@@ -1,7 +1,7 @@
 /* InvestDog service worker — network-first.
    Online: always fetches the latest synced data from GitHub Pages.
    Weak / no signal (MRT, elevator...): falls back to the last version you opened. */
-const CACHE = 'investdog-v4';
+const CACHE = 'investdog-v5';
 
 self.addEventListener('install', () => self.skipWaiting());
 

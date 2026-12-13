@@ -746,6 +746,87 @@
     `;
   }
 
+  async function fetchJsonWithRetry(url, timeoutMs = 7500) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+      try {
+        const r = await fetch(url, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
+        if (timer) clearTimeout(timer);
+        if (r.ok) return await r.json();
+      } catch (_) {
+        if (timer) clearTimeout(timer);
+      }
+      if (attempt === 0) await new Promise(res => setTimeout(res, 350));
+    }
+    return null;
+  }
+
+  function buildLocalFallbackSeries(symbol, tfObj) {
+    if (tfObj.id === '1D' && symbol === 'TWS:TSE01:INDEX' && Array.isArray(D.marketSummary?.taiexSeries) && D.marketSummary.taiexSeries.length) {
+      const year = Number(String(D.DATA_DATE || '2026').slice(0, 4)) || 2026;
+      const pts = D.marketSummary.taiexSeries.map(item => {
+        const [mm, dd] = String(item.date || '01/01').split('/').map(Number);
+        const ts = Math.floor(Date.UTC(year, Math.max(0, (mm || 1) - 1), dd || 1, 5, 30) / 1000);
+        const c = Number(item.close || 0);
+        return {
+          t: ts,
+          o: Number(item.open || c),
+          h: Number(item.high || c),
+          l: Number(item.low || c),
+          c,
+          v: Number(item.turnover || 0) * 1e12,
+          vwap: c
+        };
+      }).filter(p => p.c > 0);
+      [5, 10, 20, 60].forEach(period => {
+        let sum = 0;
+        for (let i = 0; i < pts.length; i++) {
+          sum += pts[i].c;
+          if (i >= period) sum -= pts[i - period].c;
+          pts[i][`ma${period}`] = i >= period - 1 ? sum / period : null;
+        }
+      });
+      if (pts.length) return { pts, ref: pts[Math.max(0, pts.length - 2)].c, sess: null, fetchedAt: Date.now() };
+    }
+    const m = symbol.match(/^TWS:([^:]+):STOCK$/);
+    const stk = m ? stockMap.get(m[1]) : null;
+    if (tfObj.id === '1D' && stk && Array.isArray(stk.spark20d) && stk.spark20d.length >= 5) {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const len = stk.spark20d.length;
+      const pts = stk.spark20d.map((val, idx) => {
+        const c = Number(val || stk.close);
+        const prev = idx > 0 ? Number(stk.spark20d[idx - 1] || c) : c;
+        return {
+          t: nowSec - (len - 1 - idx) * 86400,
+          o: prev,
+          h: Math.max(prev, c),
+          l: Math.min(prev, c),
+          c,
+          v: Math.round((stk.turnoverB || 1) * 1e8 / Math.max(1, c * 1000)),
+          vwap: c
+        };
+      });
+      [5, 10, 20, 60].forEach(period => {
+        let sum = 0;
+        for (let i = 0; i < pts.length; i++) {
+          sum += pts[i].c;
+          if (i >= period) sum -= pts[i - period].c;
+          pts[i][`ma${period}`] = i >= period - 1 ? sum / period : null;
+        }
+      });
+      const last = pts[pts.length - 1];
+      if (last) {
+        if (stk.ma5) last.ma5 = stk.ma5;
+        if (stk.ma10) last.ma10 = stk.ma10;
+        if (stk.ma20) last.ma20 = stk.ma20;
+        if (stk.ma60) last.ma60 = stk.ma60;
+      }
+      return { pts, ref: pts[Math.max(0, pts.length - 2)].c, sess: null, fetchedAt: Date.now() };
+    }
+    return null;
+  }
+
   async function fetchChartSeries(symbol, tfObj, forceFetch = false) {
     const cacheKey = `${symbol}|${tfObj.id}`;
     const nowMs = Date.now();
@@ -761,10 +842,10 @@
       ? `${CHART_API}?resolution=1&symbol=${encodeURIComponent(symbol)}&quote=1`
       : `${CHART_API}?resolution=${tfObj.res}&symbol=${encodeURIComponent(symbol)}&from=${nowSec}&to=${toSec}&quote=1`;
 
-    const r = await fetch(url, { cache: 'no-store' });
-    if (!r.ok) return cached || null;
-    const j = await r.json();
-    if (!j || !j.data || !Array.isArray(j.data.t) || !j.data.t.length) return cached || null;
+    const j = await fetchJsonWithRetry(url);
+    if (!j || !j.data || !Array.isArray(j.data.t) || !j.data.t.length) {
+      return cached || buildLocalFallbackSeries(symbol, tfObj);
+    }
 
     const raw = j.data;
     const idxs = raw.t.map((_, i) => i).sort((a, b) => raw.t[a] - raw.t[b]);
@@ -783,6 +864,8 @@
       cumV += w;
       pts.push({ t: raw.t[i], o, h, l, c, v, vwap: cumPV / cumV });
     });
+
+    if (!pts.length) return cached || buildLocalFallbackSeries(symbol, tfObj);
 
     // 在完整歷史序列上計算真實 MA5 / MA10 / MA20 / MA60，再截取可視根數
     [5, 10, 20, 60].forEach(period => {
@@ -837,6 +920,27 @@
       };
     });
 
+    let data = null;
+    try {
+      data = await fetchChartSeries(symbol, tfObj, forceFetch);
+    } catch (_) {
+      data = buildLocalFallbackSeries(symbol, tfObj);
+    }
+    const canvas = document.getElementById(`${containerId}-canvas`);
+    const ohlcEl = document.getElementById(`${containerId}-ohlc`);
+    if (!canvas) return;
+    if (!data || !data.pts || !data.pts.length) {
+      if (ohlcEl) {
+        ohlcEl.innerHTML = `<span>暫無此週期連線資料</span> <button type="button" class="kline-retry-btn" data-kline-retry="1">↻ 點此重試</button>`;
+        const rBtn = ohlcEl.querySelector('[data-kline-retry]');
+        if (rBtn) rBtn.onclick = () => {
+          ohlcEl.textContent = '重新載入中...';
+          mountKlineWidget(containerId, symbol, tfObj.id, height, true, onTfChange);
+        };
+      }
+      return;
+    }
+
     wrap.querySelectorAll('[data-kwidget-ma]').forEach(btn => {
       btn.onclick = () => {
         const p = Number(btn.dataset.kwidgetMa);
@@ -846,21 +950,16 @@
       };
     });
 
-    const data = await fetchChartSeries(symbol, tfObj, forceFetch);
-    const canvas = document.getElementById(`${containerId}-canvas`);
-    const ohlcEl = document.getElementById(`${containerId}-ohlc`);
-    if (!canvas) return;
-    if (!data || !data.pts || !data.pts.length) {
-      if (ohlcEl) ohlcEl.textContent = '暫無此週期線圖資料';
-      return;
-    }
-
     const { pts, ref, sess } = data;
     const viewPts = tfObj.isLine ? pts : pts.slice(-tfObj.bars);
     if (!viewPts.length) return;
 
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
+    if (rect.width < 50 && !canvas.dataset.retriedWidth) {
+      canvas.dataset.retriedWidth = '1';
+      setTimeout(() => mountKlineWidget(containerId, symbol, tfObj.id, height, false, onTfChange), 80);
+    }
     const W = Math.max(270, rect.width || 320);
     const H = height;
     canvas.width = W * dpr;
@@ -1676,29 +1775,30 @@
     });
   }
 
-  function bindChartSymSwitches(root, widgetId, tfGetter) {
+  function bindChartSymSwitches(root) {
     root.querySelectorAll('[data-live-chart-sym]').forEach(btn => {
       btn.onclick = () => {
         live.activeIndexChart = btn.dataset.liveChartSym;
-        live.app.renderApp();
+        if (live.app) live.app.renderApp();
       };
     });
   }
 
   function afterRenderMain(root) {
+    if (!root) return;
     renderTickerStrip();
     bindTipToggles(root);
 
-    if (live.app?.state?.section === 'live') {
-      bindChartSymSwitches(root, 'live-main-kwidget', () => live.liveTf);
+    if (root.querySelector('#live-main-kwidget')) {
+      bindChartSymSwitches(root);
       root.querySelectorAll('[data-live-tfilter]').forEach(btn => {
-        btn.onclick = () => { live.themeBoardFilter = btn.dataset.liveTfilter; live.app.renderApp(); };
+        btn.onclick = () => { live.themeBoardFilter = btn.dataset.liveTfilter; if (live.app) live.app.renderApp(); };
       });
       root.querySelectorAll('[data-live-qtab]').forEach(btn => {
-        btn.onclick = () => { live.quoteTab = btn.dataset.liveQtab; live.app.renderApp(); };
+        btn.onclick = () => { live.quoteTab = btn.dataset.liveQtab; if (live.app) live.app.renderApp(); };
       });
       const sel = root.querySelector('#live-theme-select');
-      if (sel) sel.onchange = e => { live.selectedThemeSlug = e.target.value; live.app.renderApp(); };
+      if (sel) sel.onchange = e => { live.selectedThemeSlug = e.target.value; if (live.app) live.app.renderApp(); };
 
       const addForm = root.querySelector('#live-add-watch-form');
       if (addForm) {
@@ -1728,9 +1828,9 @@
       });
     }
 
-    // 焦點 -> 大盤總覽頁面的多週期 K 線掛載
-    if (live.app?.state?.section === 'focus' && live.app?.state?.subView === 'market') {
-      bindChartSymSwitches(root, 'market-main-kwidget', () => live.marketTf);
+    // 焦點 -> 大盤總覽頁面的多週期 K 線掛載（不依賴 live.app 初始化順序）
+    if (root.querySelector('#market-main-kwidget')) {
+      bindChartSymSwitches(root);
       mountKlineWidget('market-main-kwidget', `TWS:${live.activeIndexChart}:INDEX`, live.marketTf, 255, false, nextTf => {
         live.marketTf = nextTf;
       });
