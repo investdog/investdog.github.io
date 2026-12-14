@@ -1846,7 +1846,7 @@ body {
   /* ---- Bottom tab bar ---- */
   .mobile-tabbar {
     display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(8, minmax(0, 1fr));
     position: fixed;
     left: 0;
     right: 0;
@@ -2626,4 +2626,95 @@ body {
   font-size: 11.5px;
   cursor: pointer;
 }
+
+/* 量化回測 & 永豐期貨串接專區 */
+.quant-ctrl-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.quant-lbl {
+  display: block;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  margin-bottom: 4px;
+  font-weight: 500;
+}
+
+.quant-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.futures-buy-btn,
+.futures-sell-btn {
+  padding: 11px 14px;
+  border-radius: var(--radius-md);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+
+.futures-buy-btn {
+  background: rgba(242, 100, 100, 0.18);
+  border-color: rgba(242, 100, 100, 0.48);
+  color: var(--up-text);
+}
+
+.futures-sell-btn {
+  background: rgba(56, 184, 124, 0.18);
+  border-color: rgba(56, 184, 124, 0.48);
+  color: var(--down-text);
+}
+
+.futures-buy-btn:hover,
+.futures-sell-btn:hover {
+  filter: brightness(1.15);
+}
+
+.futures-buy-btn:active,
+.futures-sell-btn:active {
+  transform: scale(0.985);
+}
+
+.quant-code-pre {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-primary);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+  max-height: 340px;
+  overflow: auto;
+}
+
+@media (max-width: 1024px) {
+  .quant-ctrl-grid,
+  .quant-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .quant-ctrl-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .quant-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .mobile-tabbar .tabbar-item {
+    font-size: 9.8px;
+  }
+}
+
 

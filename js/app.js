@@ -281,6 +281,7 @@
     focus: '大盤',
     themes: '產業',
     screener: '選股',
+    quant: '回測',
     news: '新聞',
     notes: '筆記',
     watchlist: '自選'
@@ -2080,6 +2081,7 @@
             5日 <strong class="${dirClass(s.pct5d)}">${fmtPct(s.pct5d)}</strong>｜20日 <strong class="${dirClass(s.pct20d)}">${fmtPct(s.pct20d)}</strong>｜60日 <strong class="${dirClass(s.pct60d)}">${fmtPct(s.pct60d)}</strong>｜RSI <strong>${s.rsi14}</strong>
           </span>
           <div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="tip-btn" id="modal-backtest-btn">🧪 回測此股</button>
             ${s.memo ? `<button type="button" class="tip-btn" data-tip-target="modal-tip-memo">💡 產業評析</button>` : ''}
             ${stockNews.length ? `<button type="button" class="tip-btn" data-tip-target="modal-tip-news">📰 相關新聞 (${stockNews.length})</button>` : ''}
           </div>
@@ -2123,6 +2125,13 @@
       window.InvestDogLive.mountStockModal(s.ticker);
     }
     document.getElementById('close-stock-modal').onclick = () => modal.classList.remove('open');
+    const btBtn = document.getElementById('modal-backtest-btn');
+    if (btBtn) {
+      btBtn.onclick = () => {
+        modal.classList.remove('open');
+        if (window.InvestDogQuant) window.InvestDogQuant.openWithTicker(s.ticker);
+      };
+    }
     document.getElementById('modal-star-btn').onclick = () => {
       toggleStockStar(s.ticker);
       openStockModal(s.ticker);
@@ -2203,6 +2212,8 @@
       else main.innerHTML = renderThemesList();
     } else if (state.section === 'screener') {
       main.innerHTML = renderScreenerView();
+    } else if (state.section === 'quant' && window.InvestDogQuant) {
+      main.innerHTML = window.InvestDogQuant.renderQuantView();
     } else if (state.section === 'news') {
       main.innerHTML = renderNewsView();
     } else if (state.section === 'notes') {
@@ -2217,6 +2228,9 @@
     }
     if (window.InvestDogLive) {
       window.InvestDogLive.afterRenderMain(main);
+    }
+    if (window.InvestDogQuant) {
+      window.InvestDogQuant.afterRenderQuant(main);
     }
   }
 
@@ -2686,6 +2700,8 @@
 
     if (window.location.hash === '#live') {
       state.section = 'live';
+    } else if (window.location.hash === '#quant') {
+      state.section = 'quant';
     }
     if (window.InvestDogLive) {
       window.InvestDogLive.init({
@@ -2695,6 +2711,13 @@
         openStockModal,
         toggleStockStar,
         isStockStarred,
+        renderApp
+      });
+    }
+    if (window.InvestDogQuant) {
+      window.InvestDogQuant.init({
+        state,
+        navigate,
         renderApp
       });
     }
