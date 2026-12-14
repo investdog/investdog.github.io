@@ -309,6 +309,7 @@
   }
 
   function hasOpenOverlay() {
+    if (document.getElementById('owner-auth-modal')?.classList.contains('open')) return '關閉驗證';
     if (document.getElementById('stock-modal')?.classList.contains('open')) return '關閉個股';
     if (document.getElementById('search-modal')?.classList.contains('open')) return '關閉搜尋';
     if (document.getElementById('assistant-drawer')?.classList.contains('open')) return '關閉助教';
@@ -333,6 +334,11 @@
   }
 
   function goBack(fromPopState = false) {
+    const ownerModal = document.getElementById('owner-auth-modal');
+    if (ownerModal?.classList.contains('open')) {
+      ownerModal.classList.remove('open');
+      return true;
+    }
     const stockModal = document.getElementById('stock-modal');
     if (stockModal?.classList.contains('open')) {
       stockModal.classList.remove('open');
@@ -2158,6 +2164,22 @@
     const container = document.getElementById('global-search-results');
     if (!container) return;
     const kw = q.trim().toLowerCase();
+    if (kw === '/owner') {
+      container.innerHTML = `
+        <div class="search-item" id="trigger-owner-auth">
+          <div><strong>🔑 站長私密交易專區</strong> <span style="font-size:12px;color:var(--ink-muted)">・點擊輸入站長專屬通行碼</span></div>
+          <span class="tag-pill accent">驗證 ›</span>
+        </div>
+      `;
+      const btn = container.querySelector('#trigger-owner-auth');
+      if (btn) {
+        btn.onclick = () => {
+          document.getElementById('search-modal')?.classList.remove('open');
+          if (window.InvestDogQuant) window.InvestDogQuant.openOwnerAuthModal();
+        };
+      }
+      return;
+    }
     const matchedThemes = D.themes.filter(t => !kw || t.name.toLowerCase().includes(kw) || t.category.toLowerCase().includes(kw) || t.slug.includes(kw)).slice(0, 6);
     const matchedStocks = D.stocks.filter(s => !kw || s.ticker.toLowerCase().includes(kw) || s.name.toLowerCase().includes(kw) || s.sector.toLowerCase().includes(kw)).slice(0, 20);
 
@@ -2500,8 +2522,18 @@
       });
     });
 
+    let brandTapCount = 0;
+    let brandTapTimer = null;
     document.getElementById('brand-home-link')?.addEventListener('click', (e) => {
       e.preventDefault();
+      brandTapCount += 1;
+      if (brandTapTimer) clearTimeout(brandTapTimer);
+      brandTapTimer = setTimeout(() => { brandTapCount = 0; }, 2200);
+      if (brandTapCount >= 5) {
+        brandTapCount = 0;
+        if (window.InvestDogQuant) window.InvestDogQuant.openOwnerAuthModal();
+        return;
+      }
       navigate('focus', 'market');
     });
 
@@ -2512,7 +2544,15 @@
     });
 
     document.getElementById('open-search-btn')?.addEventListener('click', openSearchModal);
-    document.getElementById('global-search-input')?.addEventListener('input', (e) => renderSearchResults(e.target.value));
+    const searchInputEl = document.getElementById('global-search-input');
+    searchInputEl?.addEventListener('input', (e) => renderSearchResults(e.target.value));
+    searchInputEl?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && searchInputEl.value.trim().toLowerCase() === '/owner') {
+        e.preventDefault();
+        document.getElementById('search-modal')?.classList.remove('open');
+        if (window.InvestDogQuant) window.InvestDogQuant.openOwnerAuthModal();
+      }
+    });
 
     document.querySelectorAll('.modal-backdrop').forEach(backdrop => {
       backdrop.addEventListener('click', (e) => {

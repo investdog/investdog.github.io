@@ -11,8 +11,187 @@
   const PAPER_STORAGE_KEY = 'investdog_futures_paper_v1';
   const BRIDGE_STORAGE_KEY = 'investdog_shioaji_bridge_v1';
 
+  // 站長專屬隱藏模式金鑰雜湊 (PBKDF2-HMAC-SHA256, 120,000 次迭代；原始碼不含明文密碼)
+  const DEFAULT_OWNER_SALT = '4eccff4131ef652b073b7f3bd680f76c';
+  const DEFAULT_OWNER_HASH = 'f9790745edb59ab68395262383e0cf21566501d85cf3cdea1bcdb5bcb3448115';
+  const OWNER_PBKDF2_ITER = 120000;
+  const OWNER_SESSION_KEY = 'investdog_owner_dk_v1';
+  const OWNER_CUSTOM_LOCK_KEY = 'investdog_owner_custom_lock_v1';
+
   const D = window.INVESTDOG_DATA || { stocks: [], marketSummary: {} };
   const stockMap = new Map((D.stocks || []).map(s => [s.ticker, s]));
+
+  function hexToBytes(hex) {
+    const arr = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < arr.length; i++) arr[i] = parseInt(hex.substr(i * 2, 2), 16);
+    return arr;
+  }
+
+  function bytesToHex(buf) {
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function deriveOwnerKeyHex(passcode, saltHex) {
+    const enc = new TextEncoder();
+    const baseKey = await crypto.subtle.importKey('raw', enc.encode(passcode), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt: hexToBytes(saltHex), iterations: OWNER_PBKDF2_ITER, hash: 'SHA-256' },
+      baseKey,
+      256
+    );
+    return bytesToHex(bits);
+  }
+
+  function getActiveLockSpec() {
+    try {
+      const custom = JSON.parse(localStorage.getItem(OWNER_CUSTOM_LOCK_KEY) || 'null');
+      if (custom && typeof custom.salt === 'string' && typeof custom.hash === 'string' && custom.hash.length === 64) {
+        return custom;
+      }
+    } catch (_) {}
+    return { salt: DEFAULT_OWNER_SALT, hash: DEFAULT_OWNER_HASH };
+  }
+
+  function isOwnerUnlocked() {
+    try {
+      const expected = getActiveLockSpec().hash;
+      const tok = sessionStorage.getItem(OWNER_SESSION_KEY) || localStorage.getItem(OWNER_SESSION_KEY) || '';
+      return tok.length === 64 && tok === expected;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function lockOwnerMode() {
+    try {
+      sessionStorage.removeItem(OWNER_SESSION_KEY);
+      localStorage.removeItem(OWNER_SESSION_KEY);
+    } catch (_) {}
+    qState.bridgeToken = '';
+    qState.bridgeStatus = null;
+    qState.execBackend = 'paper';
+    qState.subMode = 'backtest';
+    saveBridge();
+    if (qState.app) qState.app.renderApp();
+  }
+
+  function openOwnerAuthModal() {
+    if (isOwnerUnlocked()) {
+      qState.subMode = 'shioaji';
+      refreshLiveFuturesQuote().then(() => qState.app?.renderApp());
+      if (qState.app) qState.app.navigate('quant');
+      return;
+    }
+    let modal = document.getElementById('owner-auth-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'owner-auth-modal';
+      modal.className = 'modal-backdrop';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.addEventListener('click', e => {
+        if (e.target === modal) modal.classList.remove('open');
+      });
+      document.body.appendChild(modal);
+    }
+    modal.innerHTML = `
+      <div class="modal-panel" style="max-width:400px;padding:18px 20px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <strong style="font-size:15.5px">🔑 站長私密交易專區解鎖</strong>
+          <button type="button" id="owner-auth-close" class="icon-btn" style="width:28px;height:28px" aria-label="關閉">✕</button>
+        </div>
+        <form id="owner-auth-form" style="display:flex;flex-direction:column;gap:11px">
+          <div>
+            <label class="quant-lbl">站長專屬通行碼</label>
+            <input id="owner-auth-pw" type="password" class="input-field" style="width:100%" placeholder="請輸入站長通行碼" autocomplete="current-password" required />
+          </div>
+          <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink-secondary);cursor:pointer">
+            <input id="owner-auth-remember" type="checkbox" checked />
+            <span>在此私人裝置記住我（公用裝置請取消勾選）</span>
+          </label>
+          <div id="owner-auth-err" style="font-size:12px;color:var(--up-text);display:none"></div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px">
+            <button type="button" id="owner-auth-cancel" class="seg-btn">取消</button>
+            <button type="submit" id="owner-auth-submit" class="btn-primary">解鎖開啟</button>
+          </div>
+        </form>
+      </div>
+    `;
+    modal.classList.add('open');
+    const pwInp = modal.querySelector('#owner-auth-pw');
+    const errEl = modal.querySelector('#owner-auth-err');
+    const subBtn = modal.querySelector('#owner-auth-submit');
+    setTimeout(() => pwInp?.focus(), 40);
+
+    const closeFn = () => modal.classList.remove('open');
+    modal.querySelector('#owner-auth-close').onclick = closeFn;
+    modal.querySelector('#owner-auth-cancel').onclick = closeFn;
+    modal.querySelector('#owner-auth-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const val = (pwInp?.value || '').trim();
+      if (!val) return;
+      subBtn.textContent = '驗證中...';
+      subBtn.disabled = true;
+      try {
+        const spec = getActiveLockSpec();
+        const dk = await deriveOwnerKeyHex(val, spec.salt);
+        // 同時允許預設主通行碼解鎖（避免忘記本機自訂碼鎖死自己）
+        const defaultDk = spec.salt === DEFAULT_OWNER_SALT ? dk : await deriveOwnerKeyHex(val, DEFAULT_OWNER_SALT);
+        const matchedHash = (dk === spec.hash) ? spec.hash : (defaultDk === DEFAULT_OWNER_HASH ? DEFAULT_OWNER_HASH : '');
+        if (matchedHash) {
+          if (matchedHash === DEFAULT_OWNER_HASH && spec.hash !== DEFAULT_OWNER_HASH) {
+            localStorage.removeItem(OWNER_CUSTOM_LOCK_KEY);
+          }
+          const remember = Boolean(modal.querySelector('#owner-auth-remember')?.checked);
+          sessionStorage.setItem(OWNER_SESSION_KEY, matchedHash);
+          if (remember) localStorage.setItem(OWNER_SESSION_KEY, matchedHash);
+          else localStorage.removeItem(OWNER_SESSION_KEY);
+          closeFn();
+          qState.subMode = 'shioaji';
+          refreshLiveFuturesQuote().then(() => qState.app?.renderApp());
+          if (qState.app) qState.app.navigate('quant');
+        } else {
+          errEl.textContent = '通行碼錯誤，請重新確認。';
+          errEl.style.display = 'block';
+          subBtn.textContent = '解鎖開啟';
+          subBtn.disabled = false;
+        }
+      } catch (_) {
+        errEl.textContent = '瀏覽器加密驗證失敗，請確認使用 HTTPS 網址。';
+        errEl.style.display = 'block';
+        subBtn.textContent = '解鎖開啟';
+        subBtn.disabled = false;
+      }
+    };
+  }
+
+  async function promptCustomOwnerPasscode() {
+    if (!isOwnerUnlocked()) return;
+    const nextPw = window.prompt('設定此裝置專屬的新站長通行碼（留空並按確定可恢復預設主通行碼）：');
+    if (nextPw === null) return;
+    const trimmed = nextPw.trim();
+    if (!trimmed) {
+      localStorage.removeItem(OWNER_CUSTOM_LOCK_KEY);
+      sessionStorage.setItem(OWNER_SESSION_KEY, DEFAULT_OWNER_HASH);
+      if (localStorage.getItem(OWNER_SESSION_KEY)) localStorage.setItem(OWNER_SESSION_KEY, DEFAULT_OWNER_HASH);
+      qState.bridgeMsg = '✅ 已恢復使用預設站長主通行碼。';
+      qState.app?.renderApp();
+      return;
+    }
+    if (trimmed.length < 6) {
+      window.alert('自訂通行碼長度請至少 6 碼以上。');
+      return;
+    }
+    const randBytes = new Uint8Array(16);
+    crypto.getRandomValues(randBytes);
+    const newSalt = bytesToHex(randBytes);
+    const newHash = await deriveOwnerKeyHex(trimmed, newSalt);
+    localStorage.setItem(OWNER_CUSTOM_LOCK_KEY, JSON.stringify({ salt: newSalt, hash: newHash }));
+    sessionStorage.setItem(OWNER_SESSION_KEY, newHash);
+    if (localStorage.getItem(OWNER_SESSION_KEY)) localStorage.setItem(OWNER_SESSION_KEY, newHash);
+    qState.bridgeMsg = '✅ 已更新此裝置的專屬通行碼（僅以 PBKDF2-SHA256 雜湊儲存）。';
+    qState.app?.renderApp();
+  }
 
   const FUTURES_SPECS = {
     TMF: {
@@ -1252,6 +1431,10 @@ if __name__ == "__main__":
      UI 渲染：極簡乾淨版面 ＋ 按鍵式提示詞抽屜
      ======================================================================== */
   function renderQuantView() {
+    const owner = isOwnerUnlocked();
+    if (!owner && qState.subMode !== 'backtest') {
+      qState.subMode = 'backtest';
+    }
     const inst = getActiveInstrument();
     const strat = STRATEGIES[qState.strategyId] || STRATEGIES.ma_cross;
     const txfQ = qState.liveQuotes.TXF;
@@ -1259,29 +1442,37 @@ if __name__ == "__main__":
     return `
       <div class="page-bar">
         <div class="page-bar-left">
-          <h1 class="page-bar-title">量化回測 &amp; 永豐期貨</h1>
-          <div class="seg-group" role="tablist">
-            <button type="button" class="seg-btn ${qState.subMode === 'backtest' ? 'active' : ''}" data-q-submode="backtest">🧪 策略模擬回測</button>
-            <button type="button" class="seg-btn ${qState.subMode === 'shioaji' ? 'active' : ''}" data-q-submode="shioaji">⚡ 永豐期貨串接</button>
-          </div>
+          <h1 class="page-bar-title">${owner ? '量化回測 &amp; 永豐期貨' : '量化策略回測'}</h1>
+          ${owner ? `
+            <div class="seg-group" role="tablist">
+              <button type="button" class="seg-btn ${qState.subMode === 'backtest' ? 'active' : ''}" data-q-submode="backtest">🧪 策略模擬回測</button>
+              <button type="button" class="seg-btn ${qState.subMode === 'shioaji' ? 'active' : ''}" data-q-submode="shioaji">⚡ 永豐期貨串接</button>
+            </div>
+          ` : ''}
         </div>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           <span class="tag-pill num">台指期 <strong class="${dirCls(txfQ.change)}">${fmtNum(txfQ.price)}</strong></span>
+          ${owner ? `
+            <button type="button" id="quant-change-pw-btn" class="tip-btn">🔑 改通行碼</button>
+            <button type="button" id="quant-lock-owner-btn" class="tip-btn active">👑 站長・🔒 隱藏專區</button>
+          ` : ''}
           <button type="button" class="tip-btn" data-tip-target="quant-top-tip">ⓘ 說明</button>
         </div>
       </div>
 
       <div id="quant-top-tip" class="tip-drawer">
-        ${qState.subMode === 'backtest'
-          ? '以真實歷史／日夜盤 K 線（台指期最高 1,300+ 根 5分K，另支援全市場 2,310 檔個股與 ETF）模擬扣除期交稅／證交稅、手續費與滑價後之真實績效。調好參數可一鍵匯出「永豐金 Shioaji 自動交易 Python 腳本」。'
-          : '支援「站內即時台指期模擬倉」直接對戰真實期貨報價，或連線您電腦本機執行的「永豐金 Shioaji 橋接器 (127.0.0.1:8787)」下模擬測試單與正式期貨單，金鑰與憑證 100% 留在您本機。'}
+        ${!owner
+          ? '以真實歷史／日夜盤 K 線（台指期最高 1,300+ 根 5分K，另支援全市場 2,310 檔個股與 ETF）模擬扣除期交稅／證交稅、手續費與滑價後之真實量化策略績效。'
+          : (qState.subMode === 'backtest'
+              ? '以真實歷史／日夜盤 K 線模擬扣除稅費與滑價後之真實績效。調好參數可一鍵匯出「永豐金 Shioaji 自動交易 Python 腳本」。'
+              : '【站長私密專區】支援站內即時台指期模擬倉，或連線您電腦本機執行的永豐金 Shioaji 橋接器 (127.0.0.1:8787)。外人無法看見此專區，點擊右上「🔒 隱藏專區」即可隨時收合上鎖。')}
       </div>
 
-      ${qState.subMode === 'backtest' ? renderBacktestSubView(inst, strat) : renderShioajiSubView()}
+      ${(!owner || qState.subMode === 'backtest') ? renderBacktestSubView(inst, strat, owner) : renderShioajiSubView()}
     `;
   }
 
-  function renderBacktestSubView(inst, strat) {
+  function renderBacktestSubView(inst, strat, owner = false) {
     const res = qState.lastResult;
 
     return `
@@ -1346,13 +1537,13 @@ if __name__ == "__main__":
 
           <div style="display:flex;align-items:center;gap:8px">
             <button type="button" id="bt-run-btn" class="btn-primary" style="padding:7px 16px">${qState.loading ? '運算中...' : '▶ 執行回測'}</button>
-            <button type="button" id="bt-goto-shioaji" class="seg-btn active" style="padding:7px 12px">🐍 轉永豐期貨程式 ›</button>
+            ${owner ? `<button type="button" id="bt-goto-shioaji" class="seg-btn active" style="padding:7px 12px">🐍 轉永豐期貨程式 ›</button>` : ''}
           </div>
         </div>
 
         <div id="bt-strat-tip" class="tip-drawer" style="margin-top:10px;margin-bottom:0">
           <strong>${esc(strat.name)}</strong>：${esc(strat.desc)}
-          ${inst.isFutures ? `（目前合約每點 <strong>${inst.pointValue} 元</strong>，建議起始保證金每口約 ${fmtNum(inst.initMargin)} 元，已自動計入期交稅 0.002% 與單邊手續費 ${inst.feePerLot} 元/口）` : `（已自動計入永豐 2.8 折手續費與賣出證交稅 ${(inst.taxRate * 100).toFixed(1)}%）`}
+          ${inst.isFutures ? `（目前合約每點 <strong>${inst.pointValue} 元</strong>，建議起始保證金每口約 ${fmtNum(inst.initMargin)} 元，已自動計入期交稅 0.002% 與單邊手續費 ${inst.feePerLot} 元/口）` : `（已自動計入 2.8 折券商手續費與賣出證交稅 ${(inst.taxRate * 100).toFixed(1)}%）`}
         </div>
 
         <div id="bt-adv-drawer" class="tip-drawer" style="margin-top:10px;margin-bottom:0">
@@ -1501,6 +1692,7 @@ if __name__ == "__main__":
   }
 
   function renderShioajiSubView() {
+    if (!isOwnerUnlocked()) return '';
     const spec = FUTURES_SPECS[qState.orderContract] || FUTURES_SPECS.TMF;
     const liveP = getFuturesLivePrice(qState.orderContract);
     const txfQ = qState.liveQuotes.TXF;
@@ -1632,7 +1824,7 @@ if __name__ == "__main__":
               <button type="button" id="sj-ping-bridge" class="btn-primary" style="padding:6px 13px">🔌 驗證並連線</button>
               <button type="button" id="sj-run-apitest" class="seg-btn active" style="padding:6px 11px">✅ 送出永豐 API 開通測試單</button>
               ${(qState.bridgeToken || qState.bridgeStatus) ? `<button type="button" id="sj-lock-bridge" class="tip-btn">🔒 立即上鎖斷線</button>` : ''}
-              <a href="./tools/sinopac_shioaji_bridge.py" download="sinopac_shioaji_bridge.py" class="tip-btn" style="text-decoration:none">⬇ 下載本機橋接器 (.py)</a>
+              <button type="button" id="sj-dl-bridge" class="tip-btn">⬇ 下載本機橋接器 (.py)</button>
             </div>
 
             <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--border-subtle)">
@@ -1793,16 +1985,27 @@ if __name__ == "__main__":
 
   function afterRenderQuant(root) {
     if (!root || qState.app?.state?.section !== 'quant') return;
+    const owner = isOwnerUnlocked();
+    if (!owner && qState.subMode !== 'backtest') {
+      qState.subMode = 'backtest';
+    }
+
+    const lockOwnerBtn = root.querySelector('#quant-lock-owner-btn');
+    if (lockOwnerBtn) lockOwnerBtn.onclick = () => lockOwnerMode();
+
+    const chgPwBtn = root.querySelector('#quant-change-pw-btn');
+    if (chgPwBtn) chgPwBtn.onclick = () => promptCustomOwnerPasscode();
 
     root.querySelectorAll('[data-q-submode]').forEach(btn => {
       btn.onclick = () => {
+        if (!isOwnerUnlocked()) return;
         qState.subMode = btn.dataset.qSubmode;
         if (qState.subMode === 'shioaji') refreshLiveFuturesQuote().then(() => qState.app?.renderApp());
         qState.app?.renderApp();
       };
     });
 
-    if (qState.subMode === 'backtest') {
+    if (!owner || qState.subMode === 'backtest') {
       const targetSel = root.querySelector('#bt-target-type');
       if (targetSel) {
         targetSel.onchange = e => {
@@ -2106,7 +2309,181 @@ if __name__ == "__main__":
           URL.revokeObjectURL(a.href);
         };
       }
+
+      const dlBridgeBtn = root.querySelector('#sj-dl-bridge');
+      if (dlBridgeBtn) {
+        dlBridgeBtn.onclick = () => {
+          const blob = new Blob([getBridgePythonSource()], { type: 'text/x-python;charset=utf-8' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'sinopac_shioaji_bridge.py';
+          a.click();
+          URL.revokeObjectURL(a.href);
+        };
+      }
     }
+  }
+
+  function getBridgePythonSource() {
+    return [
+      '#!/usr/bin/env python3',
+      '# -*- coding: utf-8 -*-',
+      '"""InvestDog x 永豐金 Shioaji 期貨本機安全橋接伺服器 (預設僅監聽本機 127.0.0.1:8787)"""',
+      'import argparse, hmac, json, os, secrets, time',
+      'from http.server import BaseHTTPRequestHandler, HTTPServer',
+      'try:',
+      '    import shioaji as sj',
+      'except ImportError:',
+      '    sj = None',
+      '',
+      'ALLOWED_ORIGINS = {"https://investdog.win", "https://www.investdog.win", "http://localhost:8080", "http://127.0.0.1:8080"}',
+      '',
+      'class ShioajiGateway:',
+      '    def __init__(self, live_mode=False, max_lots=3):',
+      '        self.live_mode = live_mode',
+      '        self.max_lots = max_lots',
+      '        self.api = None',
+      '        self.logged_in = False',
+      '        self.ca_activated = False',
+      '        self.last_error = ""',
+      '',
+      '    def connect(self):',
+      '        if sj is None:',
+      '            self.last_error = "請先執行: pip install shioaji"',
+      '            return self.status()',
+      '        ak = os.environ.get("SINOPAC_API_KEY", "").strip()',
+      '        sk = os.environ.get("SINOPAC_SECRET_KEY", "").strip()',
+      '        if not ak or not sk:',
+      '            self.last_error = "請先設定環境變數 SINOPAC_API_KEY 與 SINOPAC_SECRET_KEY"',
+      '            return self.status()',
+      '        try:',
+      '            self.api = sj.Shioaji(simulation=not self.live_mode)',
+      '            self.api.login(api_key=ak, secret_key=sk)',
+      '            self.logged_in = True',
+      '            self.last_error = ""',
+      '            if self.live_mode:',
+      '                cp = os.environ.get("SINOPAC_CA_PATH", "").strip()',
+      '                pw = os.environ.get("SINOPAC_CA_PASSWD", "").strip()',
+      '                pid = os.environ.get("SINOPAC_PERSON_ID", "").strip()',
+      '                if cp and pw:',
+      '                    kw = {"ca_path": cp, "ca_passwd": pw}',
+      '                    if pid: kw["person_id"] = pid',
+      '                    self.api.activate_ca(**kw)',
+      '                    self.ca_activated = True',
+      '        except Exception as exc:',
+      '            self.logged_in = False',
+      '            self.last_error = str(exc)',
+      '        return self.status()',
+      '',
+      '    def get_contract(self, code):',
+      '        code = code.upper().strip()',
+      '        if hasattr(self.api, "contracts") and hasattr(self.api.contracts, "get"):',
+      '            c = self.api.contracts.get(code)',
+      '            if c is not None: return c',
+      '        return getattr(self.api.Contracts.Futures, code[:3])[code]',
+      '',
+      '    def status(self):',
+      '        acc = getattr(self.api, "futopt_account", None) if self.logged_in else None',
+      '        return {',
+      '            "ok": self.logged_in,',
+      '            "shioajiVersion": getattr(sj, "__version__", "not-installed"),',
+      '            "mode": "LIVE (正式實盤)" if self.live_mode else "SIMULATION (永豐官方模擬)",',
+      '            "simulation": not self.live_mode,',
+      '            "caActivated": self.ca_activated,',
+      '            "maxLots": self.max_lots,',
+      '            "signed": getattr(acc, "signed", None) if acc else None,',
+      '            "error": self.last_error,',
+      '        }',
+      '',
+      '    def place_futures_order(self, code, action_str, quantity, price=0.0, price_type_str="MKT", order_type_str="IOC", octype_str="Auto"):',
+      '        if not self.logged_in: self.connect()',
+      '        if not self.logged_in: return {"ok": False, "error": self.last_error}',
+      '        qty = int(quantity)',
+      '        if qty <= 0 or qty > self.max_lots:',
+      '            return {"ok": False, "error": f"委託口數 {qty} 超過本機安全上限 ({self.max_lots} 口)"}',
+      '        if self.live_mode and not self.ca_activated:',
+      '            return {"ok": False, "error": "正式環境下單前須設定 SINOPAC_CA_PATH 與 SINOPAC_CA_PASSWD"}',
+      '        contract = self.get_contract(code)',
+      '        act_enum = getattr(sj, "Action", None) or sj.constant.Action',
+      '        pt_enum = getattr(sj, "FuturesPriceType", None) or sj.constant.FuturesPriceType',
+      '        ot_enum = getattr(sj, "OrderType", None) or sj.constant.OrderType',
+      '        oc_enum = getattr(sj, "FuturesOCType", None) or sj.constant.FuturesOCType',
+      '        action = act_enum.Buy if action_str.lower() == "buy" else act_enum.Sell',
+      '        pt = getattr(pt_enum, price_type_str.upper(), pt_enum.LMT)',
+      '        ot = getattr(ot_enum, order_type_str.upper(), ot_enum.ROD)',
+      '        if price_type_str.upper() in ("MKT", "MKP") and order_type_str.upper() == "ROD": ot = ot_enum.IOC',
+      '        oc = getattr(oc_enum, octype_str, oc_enum.Auto)',
+      '        order_cls = getattr(sj, "FuturesOrder", None) or self.api.Order',
+      '        order = order_cls(action=action, price=float(price), quantity=qty, price_type=pt, order_type=ot, octype=oc, account=self.api.futopt_account)',
+      '        trade = self.api.place_order(contract, order)',
+      '        st = getattr(trade, "status", None)',
+      '        return {"ok": True, "contract": getattr(contract, "code", code), "status": str(getattr(st, "status", "PendingSubmit")), "orderId": str(getattr(st, "id", ""))}',
+      '',
+      '    def run_api_test(self, code="TMFR1", ref_price=36000.0):',
+      '        if self.live_mode: return {"ok": False, "error": "API 測試請於不加 --live 的模擬模式執行"}',
+      '        self.connect()',
+      '        if not self.logged_in: return {"ok": False, "error": self.last_error}',
+      '        time.sleep(1.2)',
+      '        res = self.place_futures_order(code, "Buy", 1, round(ref_price * 0.96), "LMT", "ROD", "Auto")',
+      '        res["note"] = "已送出模擬期貨委託測試單！請等約 5 分鐘後確認 futopt_account.signed == True。"',
+      '        return res',
+      '',
+      'GATEWAY = None',
+      'BRIDGE_TOKEN = ""',
+      '',
+      'class BridgeHandler(BaseHTTPRequestHandler):',
+      '    def _cors(self):',
+      '        org = self.headers.get("Origin", "")',
+      '        allow = org if org in ALLOWED_ORIGINS or org.startswith("http://localhost") else "https://investdog.win"',
+      '        self.send_header("Access-Control-Allow-Origin", allow)',
+      '        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")',
+      '        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Bridge-Token")',
+      '        self.send_header("Access-Control-Allow-Private-Network", "true")',
+      '    def _reply(self, code, payload):',
+      '        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")',
+      '        self.send_response(code); self.send_header("Content-Type", "application/json; charset=utf-8"); self._cors(); self.end_headers(); self.wfile.write(body)',
+      '    def _auth(self):',
+      '        org = self.headers.get("Origin", "").strip()',
+      '        if org and not (org in ALLOWED_ORIGINS or org.startswith("http://localhost:") or org.startswith("http://127.0.0.1:")):',
+      '            self._reply(403, {"ok": False, "error": "拒絕未授權網域"}); return False',
+      '        tok = self.headers.get("X-Bridge-Token", "").strip()',
+      '        if not BRIDGE_TOKEN or not tok or not hmac.compare_digest(tok, BRIDGE_TOKEN):',
+      '            self._reply(401, {"ok": False, "error": "連線金鑰驗證失敗，請填入終端機印出的 BRIDGE_TOKEN"}); return False',
+      '        return True',
+      '    def do_OPTIONS(self): self.send_response(204); self._cors(); self.end_headers()',
+      '    def do_GET(self):',
+      '        if not self._auth(): return',
+      '        if self.path.startswith("/health"): self._reply(200, GATEWAY.status())',
+      '        else: self._reply(404, {"ok": False})',
+      '    def do_POST(self):',
+      '        if not self._auth(): return',
+      '        ln = int(self.headers.get("Content-Length", "0") or 0)',
+      '        data = json.loads(self.rfile.read(ln).decode("utf-8")) if ln > 0 else {}',
+      '        if self.path.startswith("/order"):',
+      '            r = GATEWAY.place_futures_order(str(data.get("code", "TMFR1")), str(data.get("action", "Buy")), int(data.get("quantity", 1)), float(data.get("price", 0)), str(data.get("priceType", "MKT")), str(data.get("orderType", "IOC")), str(data.get("octype", "Auto")))',
+      '            self._reply(200 if r.get("ok") else 400, r)',
+      '        elif self.path.startswith("/verify-futures-test"):',
+      '            r = GATEWAY.run_api_test(str(data.get("code", "TMFR1")), float(data.get("refPrice", 36000)))',
+      '            self._reply(200 if r.get("ok") else 400, r)',
+      '        else: self._reply(404, {"ok": False})',
+      '',
+      'if __name__ == "__main__":',
+      '    p = argparse.ArgumentParser()',
+      '    p.add_argument("--host", default="127.0.0.1")',
+      '    p.add_argument("--port", type=int, default=8787)',
+      '    p.add_argument("--live", action="store_true")',
+      '    p.add_argument("--max-lots", type=int, default=3)',
+      '    args = p.parse_args()',
+      '    if args.host not in ("127.0.0.1", "localhost"): raise SystemExit("僅限綁定本機 127.0.0.1")',
+      '    BRIDGE_TOKEN = os.environ.get("BRIDGE_TOKEN", "").strip() or secrets.token_urlsafe(18)',
+      '    GATEWAY = ShioajiGateway(live_mode=args.live, max_lots=args.max_lots)',
+      '    if os.environ.get("SINOPAC_API_KEY"): GATEWAY.connect()',
+      '    print("=" * 68)',
+      '    print(f"[InvestDog Shioaji Bridge] http://{args.host}:{args.port} | live={args.live} | max_lots={args.max_lots}")',
+      '    print(f"[安全連線金鑰 BRIDGE_TOKEN] {BRIDGE_TOKEN}")',
+      '    print("=" * 68)',
+      '    HTTPServer((args.host, args.port), BridgeHandler).serve_forever()'
+    ].join('\n');
   }
 
   function openWithTicker(ticker) {
@@ -2138,6 +2515,9 @@ if __name__ == "__main__":
     init,
     renderQuantView,
     afterRenderQuant,
-    openWithTicker
+    openWithTicker,
+    isOwnerUnlocked,
+    openOwnerAuthModal,
+    lockOwnerMode
   };
 })();
