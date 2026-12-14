@@ -122,11 +122,14 @@
   }
 
   function loadSavedBridge() {
+    let url = 'http://127.0.0.1:8787';
+    let token = '';
     try {
       const raw = JSON.parse(localStorage.getItem(BRIDGE_STORAGE_KEY) || 'null');
-      if (raw && raw.url) return raw;
+      if (raw && raw.url) url = raw.url;
+      token = sessionStorage.getItem('investdog_shioaji_session_tok') || '';
     } catch (_) {}
-    return { url: 'http://127.0.0.1:8787', token: '' };
+    return { url, token };
   }
 
   const savedBridge = loadSavedBridge();
@@ -175,7 +178,12 @@
   }
 
   function saveBridge() {
-    try { localStorage.setItem(BRIDGE_STORAGE_KEY, JSON.stringify({ url: qState.bridgeUrl, token: qState.bridgeToken })); } catch (_) {}
+    try {
+      // 安全原則：localStorage 僅記住位址，連線金鑰僅存於當次分頁 sessionStorage，關閉分頁自動銷毀上鎖
+      localStorage.setItem(BRIDGE_STORAGE_KEY, JSON.stringify({ url: qState.bridgeUrl }));
+      if (qState.bridgeToken) sessionStorage.setItem('investdog_shioaji_session_tok', qState.bridgeToken);
+      else sessionStorage.removeItem('investdog_shioaji_session_tok');
+    } catch (_) {}
   }
 
   function esc(str) {
@@ -1609,34 +1617,44 @@ if __name__ == "__main__":
           </div>
 
           <div style="display:flex;flex-direction:column;gap:10px">
-            <div style="display:grid;grid-template-columns:1fr 130px;gap:8px">
+            <div style="display:grid;grid-template-columns:1fr 145px;gap:8px">
               <div>
-                <label class="quant-lbl">本機橋接位址 (Bridge URL)</label>
+                <label class="quant-lbl">本機橋接位址 (僅連您自己電腦)</label>
                 <input id="sj-bridge-url" class="input-field num" style="width:100%" value="${esc(qState.bridgeUrl)}" placeholder="http://127.0.0.1:8787" />
               </div>
               <div>
-                <label class="quant-lbl">連線密碼 (選填)</label>
-                <input id="sj-bridge-token" type="password" class="input-field num" style="width:100%" value="${esc(qState.bridgeToken)}" placeholder="BRIDGE_TOKEN" />
+                <label class="quant-lbl">連線金鑰 (必填・關分頁即清)</label>
+                <input id="sj-bridge-token" type="password" class="input-field num" style="width:100%" value="${esc(qState.bridgeToken)}" placeholder="終端機 BRIDGE_TOKEN" />
               </div>
             </div>
 
             <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button type="button" id="sj-ping-bridge" class="btn-primary" style="padding:6px 13px">🔌 測試本機連線</button>
-              <button type="button" id="sj-run-apitest" class="seg-btn active" style="padding:6px 11px">✅ 送出永豐期貨 API 開通測試單</button>
+              <button type="button" id="sj-ping-bridge" class="btn-primary" style="padding:6px 13px">🔌 驗證並連線</button>
+              <button type="button" id="sj-run-apitest" class="seg-btn active" style="padding:6px 11px">✅ 送出永豐 API 開通測試單</button>
+              ${(qState.bridgeToken || qState.bridgeStatus) ? `<button type="button" id="sj-lock-bridge" class="tip-btn">🔒 立即上鎖斷線</button>` : ''}
               <a href="./tools/sinopac_shioaji_bridge.py" download="sinopac_shioaji_bridge.py" class="tip-btn" style="text-decoration:none">⬇ 下載本機橋接器 (.py)</a>
             </div>
 
             <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--border-subtle)">
+              <button type="button" class="tip-btn" data-tip-target="sj-sec-drawer">🛡️ 帳號安全隔離說明</button>
               <button type="button" class="tip-btn" data-tip-target="sj-guide-drawer">🔑 永豐期貨 API 開通 4 步驟</button>
-              <button type="button" class="tip-btn" data-tip-target="sj-code-drawer">🐍 匯出「${esc(strat.short)}」自動交易機器人 (.py)</button>
+              <button type="button" class="tip-btn" data-tip-target="sj-code-drawer">🐍 匯出「${esc(strat.short)}」機器人 (.py)</button>
+            </div>
+
+            <div id="sj-sec-drawer" class="tip-drawer" style="margin-bottom:0">
+              <ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px">
+                <li><strong>100% 端點物理隔離</strong>：<code>investdog.win</code> 無後端資料庫、不儲存任何人的帳號或憑證。<code>127.0.0.1</code> 永遠只指向<strong>瀏覽者自己當下的裝置</strong>，別人進來網站只會連到他自己的瀏覽器模擬倉，絕對碰不到您的電腦與永豐帳戶！</li>
+                <li><strong>強制一次性動態金鑰</strong>：本機橋接器啟動時會自動產生隨機 <code>BRIDGE_TOKEN</code>，所有委託皆須通過金鑰與網域白名單雙重驗證，防止任何其他網頁偽造請求。</li>
+                <li><strong>關分頁自動上鎖 ＋ 二次確認</strong>：連線金鑰僅暫存於當次分頁記憶體（<code>sessionStorage</code>），關閉分頁即自動清除；送出實盤／橋接委託前皆須經過二次彈窗確認與單筆口數上限保護。</li>
+              </ul>
             </div>
 
             <div id="sj-guide-drawer" class="tip-drawer" style="margin-bottom:0">
               <ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px">
                 <li><strong>簽署期貨 API 條款</strong>：登入永豐金證券／大戶投 API 管理中心，分別勾選「期貨 API 下單簽署」（簽署時間須早於測試時間）。</li>
                 <li><strong>取得金鑰與憑證</strong>：新增一組勾選「交易權限」的 <code>API Key / Secret Key</code>，並由永豐 eLeader 匯出電腦版 <code>.pfx</code> 憑證。</li>
-                <li><strong>完成模擬下單審核</strong>：在您電腦執行 <code>pip install shioaji</code> 並啟動上方下載的 <code>sinopac_shioaji_bridge.py</code>（預設即為 <code>simulation=True</code>），於週一至週五 08:00–20:00 點擊上方「✅ 送出永豐期貨 API 開通測試單」，約 5 分鐘審核通過即開通 <code>signed=True</code>！</li>
-                <li><strong>微台指小單實盤</strong>：加上 <code>--live</code> 參數重啟橋接器，建議先以 <strong>微台 TMFR1（1 點 10 元）</strong> 1 口測試自動進出場。</li>
+                <li><strong>完成模擬下單審核</strong>：在您電腦執行 <code>pip install shioaji</code> 並啟動上方下載的 <code>sinopac_shioaji_bridge.py</code>，將終端機印出的安全金鑰貼入上方「連線金鑰」，於週一至週五 08:00–20:00 點擊「✅ 送出永豐 API 開通測試單」，約 5 分鐘審核通過即開通 <code>signed=True</code>！</li>
+                <li><strong>微台指小單實盤</strong>：加上 <code>--live --max-lots 1</code> 重啟橋接器，建議先以 <strong>微台 TMFR1（1 點 10 元）</strong> 1 口測試自動進出場。</li>
               </ol>
             </div>
           </div>
@@ -1909,6 +1927,20 @@ if __name__ == "__main__":
         const spec = FUTURES_SPECS[qState.orderContract] || FUTURES_SPECS.TMF;
 
         if (qState.execBackend === 'bridge') {
+          const curTok = root.querySelector('#sj-bridge-token')?.value.trim() || qState.bridgeToken;
+          qState.bridgeToken = curTok;
+          saveBridge();
+          if (!qState.bridgeToken) {
+            qState.bridgeMsg = '🔒 安全保護：請先在右側填入您電腦終端機印出的「連線金鑰 (BRIDGE_TOKEN)」才能向永豐橋接器送單。';
+            qState.app?.renderApp();
+            return;
+          }
+          const modeLabel = qState.bridgeStatus?.simulation === false ? '【正式實盤下單】' : '【永豐官方模擬】';
+          const sideLabel = action === 'Buy' ? '買進做多 (Buy)' : '賣出做空 (Sell)';
+          const priceLabel = qState.orderPriceType === 'LMT' ? `限價 ${price} 點` : `${qState.orderPriceType} 市價`;
+          const okConfirm = window.confirm(`${modeLabel} 二次安全確認：\n\n合約：${spec.fullName}\n方向：${sideLabel}\n數量：${lots} 口\n價格：${priceLabel}\n\n確定要送出委託至您本機的永豐 Shioaji 嗎？`);
+          if (!okConfirm) return;
+
           try {
             qState.bridgeMsg = `正在送出永豐 Shioaji 委託 (${spec.shioajiCode} ${action} ${lots}口)...`;
             qState.app?.renderApp();
@@ -1925,7 +1957,7 @@ if __name__ == "__main__":
               ? `✅ 永豐 Shioaji 委託已送出：${r.contract} ${action} ${lots}口｜狀態 ${r.status} (ID: ${r.orderId})`
               : `⚠ 永豐橋接回報：${r.error || '委託失敗'}`;
           } catch (_) {
-            qState.bridgeMsg = '⚠ 無法連線至本機橋接器 (127.0.0.1:8787)，請先在電腦啟動 sinopac_shioaji_bridge.py 或切換為「站內即時模擬倉」。';
+            qState.bridgeMsg = '⚠ 無法連線至您本機橋接器 (127.0.0.1:8787)，請確認已在您自己電腦啟動 sinopac_shioaji_bridge.py。';
           }
           qState.app?.renderApp();
           return;
@@ -1991,22 +2023,40 @@ if __name__ == "__main__":
 
       const urlInp = root.querySelector('#sj-bridge-url');
       const tokInp = root.querySelector('#sj-bridge-token');
+      const lockBtn = root.querySelector('#sj-lock-bridge');
+      if (lockBtn) {
+        lockBtn.onclick = () => {
+          qState.bridgeToken = '';
+          qState.bridgeStatus = null;
+          qState.execBackend = 'paper';
+          saveBridge();
+          qState.bridgeMsg = '🔒 已清除本機連線金鑰並鎖定實盤橋接，切回安全模擬倉。';
+          qState.app?.renderApp();
+        };
+      }
+
       const pingBtn = root.querySelector('#sj-ping-bridge');
       if (pingBtn) {
         pingBtn.onclick = async () => {
           if (urlInp) qState.bridgeUrl = urlInp.value.trim() || 'http://127.0.0.1:8787';
           if (tokInp) qState.bridgeToken = tokInp.value.trim();
           saveBridge();
-          pingBtn.textContent = '連線中...';
+          if (!qState.bridgeToken) {
+            qState.bridgeStatus = null;
+            qState.bridgeMsg = '🔒 請先填入您電腦啟動 sinopac_shioaji_bridge.py 時印出的「安全金鑰 (BRIDGE_TOKEN)」。';
+            qState.app?.renderApp();
+            return;
+          }
+          pingBtn.textContent = '驗證中...';
           try {
             const st = await callLocalBridge('/health', 'GET');
-            qState.bridgeStatus = st;
+            qState.bridgeStatus = st.ok !== undefined ? st : null;
             qState.bridgeMsg = st.ok
-              ? `✅ 已連線永豐 Shioaji (${st.shioajiVersion})｜模式：${st.mode}｜期貨簽署 signed=${st.signed}`
-              : `已連上本機橋接器，但 Shioaji 尚未登入：${st.error}`;
+              ? `✅ 已安全驗證連線永豐 Shioaji (${st.shioajiVersion})｜模式：${st.mode}｜期貨簽署 signed=${st.signed}`
+              : `⚠ 本機橋接器回應：${st.error}`;
           } catch (_) {
             qState.bridgeStatus = null;
-            qState.bridgeMsg = '尚未偵測到本機 127.0.0.1:8787 橋接服務。請先下載右側 sinopac_shioaji_bridge.py 並在電腦執行。';
+            qState.bridgeMsg = '尚未偵測到您本機 127.0.0.1:8787 橋接服務（別人不會連到您的電腦，僅限您自己本機啟動時才可連線）。';
           }
           qState.app?.renderApp();
         };

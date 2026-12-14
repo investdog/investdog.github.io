@@ -26,8 +26,10 @@ InvestDog × 永豐金 Shioaji 期貨本機安全橋接伺服器 (Local Futures 
 """
 
 import argparse
+import hmac
 import json
 import os
+import secrets
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, Dict, Optional
@@ -270,11 +272,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _check_auth(self) -> bool:
-        if not BRIDGE_TOKEN:
-            return True
-        req_tok = self.headers.get("X-Bridge-Token", "")
-        if req_tok != BRIDGE_TOKEN:
-            self._reply(401, {"ok": False, "error": "X-Bridge-Token 驗證失敗"})
+        origin = self.headers.get("Origin", "").strip()
+        if origin and not (origin in ALLOWED_ORIGINS or origin.startswith("http://localhost:") or origin.startswith("http://127.0.0.1:")):
+            self._reply(403, {"ok": False, "error": f"拒絕未授權來源網域: {origin}"})
+            return False
+
+        req_tok = self.headers.get("X-Bridge-Token", "").strip()
+        if not BRIDGE_TOKEN or not req_tok or not hmac.compare_digest(req_tok, BRIDGE_TOKEN):
+            self._reply(401, {"ok": False, "error": "本機連線密碼 (BRIDGE_TOKEN) 未填或驗證失敗，請查看您電腦終端機印出的金鑰"})
             return False
         return True
 
@@ -336,19 +341,39 @@ class BridgeHandler(BaseHTTPRequestHandler):
 def main() -> None:
     global GATEWAY, BRIDGE_TOKEN
     parser = argparse.ArgumentParser(description="InvestDog × 永豐金 Shioaji 期貨本機橋接器")
-    parser.add_argument("--host", default="127.0.0.1", help="監聽位址 (預設僅限本機 127.0.0.1)")
+    parser.add_argument("--host", default="127.0.0.1", help="監聽位址 (預設僅限本機 127.0.0.1，外部電腦無法連入)")
     parser.add_argument("--port", type=int, default=8787, help="監聽埠號 (預設 8787)")
     parser.add_argument("--live", action="store_true", help="切換為正式期貨下單環境 (未加此參數預設為 simulation=True)")
     parser.add_argument("--max-lots", type=int, default=3, help="單筆最大口數安全上限 (預設 3 口)")
+    parser.add_argument("--allow-lan", action="store_true", help="明確允許非 127.0.0.1 綁定 (不建議開啟)")
     args = parser.parse_args()
 
-    BRIDGE_TOKEN = os.environ.get("BRIDGE_TOKEN", "").strip()
+    if args.host not in ("127.0.0.1", "localhost") and not args.allow_lan:
+        raise SystemExit("安全保護：預設禁止對外網開放 (--host 僅限 127.0.0.1)。若為內網特殊用途請明確加上 --allow-lan")
+
+    env_tok = os.environ.get("BRIDGE_TOKEN", "").strip()
+    auto_generated = False
+    if env_tok:
+        BRIDGE_TOKEN = env_tok
+    else:
+        BRIDGE_TOKEN = secrets.token_urlsafe(18)
+        auto_generated = True
+
     GATEWAY = ShioajiGateway(live_mode=args.live, max_lots=args.max_lots)
     if os.environ.get("SINOPAC_API_KEY"):
         GATEWAY.connect()
 
     mode_str = "LIVE 正式實盤" if args.live else "SIMULATION 官方模擬測試"
-    print(f"[InvestDog Shioaji Bridge] 啟動於 http://{args.host}:{args.port} | 模式: {mode_str} | 單筆上限: {args.max_lots} 口")
+    print("=" * 72)
+    print(f"[InvestDog Shioaji Bridge] 啟動於 http://{args.host}:{args.port} (僅限本機存取)")
+    print(f"[模式] {mode_str} | 單筆安全上限: {args.max_lots} 口")
+    if auto_generated:
+        print(f"[安全金鑰] 本次自動產生一次性連線密碼 (BRIDGE_TOKEN): {BRIDGE_TOKEN}")
+        print("           請將上方密碼貼入 investdog.win「本機連線密碼」欄位才可連線與下單！")
+    else:
+        print("[安全金鑰] 已啟用環境變數自訂 BRIDGE_TOKEN 強制驗證")
+    print("=" * 72)
+
     server = HTTPServer((args.host, args.port), BridgeHandler)
     try:
         server.serve_forever()
