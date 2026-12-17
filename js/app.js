@@ -544,9 +544,11 @@
     const activeIdxCode = window.InvestDogLive ? window.InvestDogLive.getActiveIndexCode() : 'TSE01';
     const marketTf = window.InvestDogLive ? window.InvestDogLive.getMarketTf() : '1D';
     const idxSwitchHtml = `
-      <div class="seg-group kline-extra-slot" role="group" aria-label="指數切換">
+      <div class="seg-group kline-extra-slot" role="group" aria-label="指數與期貨切換">
         <button type="button" class="seg-btn ${activeIdxCode === 'TSE01' ? 'active' : ''}" data-live-chart-sym="TSE01">加權</button>
         <button type="button" class="seg-btn ${activeIdxCode === 'OTC01' ? 'active' : ''}" data-live-chart-sym="OTC01">櫃買</button>
+        <button type="button" class="seg-btn ${activeIdxCode === 'TXF' ? 'active' : ''}" data-live-chart-sym="TXF">台指期</button>
+        <button type="button" class="seg-btn ${activeIdxCode === 'TWN' ? 'active' : ''}" data-live-chart-sym="TWN">富台指</button>
       </div>
     `;
 

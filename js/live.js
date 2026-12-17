@@ -85,13 +85,40 @@
     const wd = map.weekday || 'Mon';
     const isWeekday = !['Sat', 'Sun'].includes(wd);
     const mins = h * 60 + m;
-    const isTrading = isWeekday && mins >= 510 && mins <= 825;
+    const isCashOpen = isWeekday && mins >= 540 && mins <= 810; // 09:00–13:30
+    const isTxfDay = isWeekday && mins >= 525 && mins <= 825;   // 08:45–13:45
+    const isTxfNight = (isWeekday && mins >= 900)
+      || (((isWeekday && wd !== 'Mon') || wd === 'Sat') && mins <= 300); // 15:00–05:00
+    const isTxfOpen = isTxfDay || isTxfNight;
+    const isTwnSchedOpen = (isWeekday && mins >= 520 && mins <= 830)
+      || (isWeekday && mins >= 840)
+      || (((isWeekday && wd !== 'Mon') || wd === 'Sat') && mins <= 315); // 08:40–13:50 & 14:00–05:15
+    const isWeekend = (wd === 'Sat' && mins > 315) || wd === 'Sun' || (wd === 'Mon' && mins < 520);
+    const isTrading = isCashOpen || isTxfOpen;
     return {
       isTrading,
+      isCashOpen,
+      isTxfDay,
+      isTxfNight,
+      isTxfOpen,
+      isTwnSchedOpen,
+      isWeekend,
       isWeekday,
+      wd,
       timeStr: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`,
       mins
     };
+  }
+
+  const INDEX_META = {
+    TSE01: { symbol: 'TWS:TSE01:INDEX', name: '加權指數', shortName: '加權', decimals: 2, kind: 'index' },
+    OTC01: { symbol: 'TWS:OTC01:INDEX', name: '櫃買指數', shortName: '櫃買', decimals: 2, kind: 'index' },
+    TXF:   { symbol: 'TWF:TXF:FUTURES', name: '全天台指期', shortName: '台指期', decimals: 0, kind: 'futures' },
+    TWN:   { symbol: 'GF:TWNCON:FUTURES', name: '新加坡富台指', shortName: '富台指', decimals: 1, kind: 'futures' }
+  };
+
+  function getIndexSymbol(code) {
+    return (INDEX_META[code] || INDEX_META.TSE01).symbol;
   }
 
   const savedMs = localStorage.getItem('investdog_live_ms');
@@ -114,7 +141,12 @@
     fetching: false,
     tickCount: 0,
     lastSyncStr: '--:--:--',
-    isMarketOpen: initialClock.isTrading,
+    isMarketOpen: initialClock.isCashOpen,
+    isFuturesOpen: initialClock.isTxfOpen,
+    lastTwnSyncMs: 0,
+    lastTse5mSyncMs: 0,
+    tseLast5mTs: 0,
+    tseLast5mClose: 0,
     activeIndexChart: 'TSE01',
     liveTf: '5m',              // 即時頁預設 5分K（可切分時/5分/60分/日/週/月）
     marketTf: '1D',            // 焦點大盤頁預設 日K
@@ -152,6 +184,37 @@
         prevClose: D.tpexSummary?.index || 302.13,
         turnoverB: (D.marketSummary?.turnoverTrillion || 0) * 10000 * 0.22,
         tickDir: ''
+      },
+      TXF: {
+        code: 'TXF',
+        name: '全天台指期',
+        price: D.marketSummary?.index ? Math.round(D.marketSummary.index) : 0,
+        change: 0,
+        pct: 0,
+        open: D.marketSummary?.index ? Math.round(D.marketSummary.index) : 0,
+        high: D.marketSummary?.index ? Math.round(D.marketSummary.index) : 0,
+        low: D.marketSummary?.index ? Math.round(D.marketSummary.index) : 0,
+        prevClose: D.marketSummary?.index ? Math.round(D.marketSummary.index) : 0,
+        volLots: 0,
+        isTradingApi: null,
+        tickDir: ''
+      },
+      TWN: {
+        code: 'TWN',
+        name: '新加坡富台指',
+        price: 0,
+        change: 0,
+        pct: 0,
+        open: 0,
+        high: 0,
+        low: 0,
+        prevClose: 0,
+        volLots: 0,
+        isTradingApi: null,
+        lastBarTs: 0,
+        anchorTwnAtTse: 0,
+        anchorTseTs: 0,
+        tickDir: ''
       }
     },
     quotes: new Map(),
@@ -176,6 +239,19 @@
     const n = Number(v || 0);
     if (!n) return '-';
     return n >= 100 ? n.toLocaleString(undefined, { maximumFractionDigits: 2 }) : n.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  }
+
+  function fmtIdxPrice(code, val) {
+    const n = Number(val || 0);
+    if (!n) return '—';
+    const dec = INDEX_META[code]?.decimals ?? 2;
+    return n.toLocaleString(undefined, { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  }
+
+  function fmtIdxChg(code, val) {
+    const n = Number(val || 0);
+    const dec = INDEX_META[code]?.decimals ?? 2;
+    return n.toFixed(dec);
   }
 
   function dirCls(v) {
@@ -450,7 +526,7 @@
     const code = String(item['200010'] || '');
     if (!code) return;
 
-    if (code === 'TSE01' || code === 'OTC01') {
+    if (code === 'TSE01' || code === 'OTC01' || code === 'TXF') {
       const idxObj = live.indices[code];
       const newP = Number(item['6'] || item['21'] || idxObj.price);
       const prevP = Number(idxObj.price || newP);
@@ -465,6 +541,13 @@
       idxObj.high = Number(item['12'] || newP);
       idxObj.low = Number(item['13'] || newP);
       idxObj.prevClose = Number(item['21'] || idxObj.prevClose);
+
+      if (code === 'TXF') {
+        idxObj.volLots = Math.round(Number(item['800001'] || item['200013'] || idxObj.volLots || 0));
+        if (item['isTrading'] != null) idxObj.isTradingApi = Number(item['isTrading']);
+        return;
+      }
+
       if (item['200067']) idxObj.turnoverB = Number(item['200067']) / 1e8;
 
       if (code === 'TSE01' && D.marketSummary) {
@@ -543,6 +626,193 @@
     live.quotes.set(code, item);
   }
 
+  async function syncTwnAndTaiexAnchor(changedMap, force = false) {
+    const nowMs = Date.now();
+    const minGap = live.app?.state?.section === 'live' ? 8000 : 20000;
+    if (!force && live.indices.TWN.price > 0 && (nowMs - live.lastTwnSyncMs < minGap)) {
+      return 0;
+    }
+    live.lastTwnSyncMs = nowMs;
+
+    const needTse5m = force || !live.tseLast5mTs || (nowMs - live.lastTse5mSyncMs >= 45000);
+    const twnUrl = `${CHART_API}?resolution=5c&symbol=GF%3ATWNCON%3AFUTURES&quote=1`;
+    const tseUrl = `${CHART_API}?resolution=5c&symbol=TWS%3ATSE01%3AINDEX&quote=1`;
+
+    const [twnRes, tseRes] = await Promise.all([
+      fetchJsonWithRetry(twnUrl, 6500),
+      needTse5m ? fetchJsonWithRetry(tseUrl, 6500) : Promise.resolve(null)
+    ]);
+
+    if (tseRes && tseRes.data && Array.isArray(tseRes.data.t) && tseRes.data.t.length) {
+      live.lastTse5mSyncMs = nowMs;
+      let maxIdx = 0;
+      for (let i = 1; i < tseRes.data.t.length; i++) {
+        if (tseRes.data.t[i] > tseRes.data.t[maxIdx]) maxIdx = i;
+      }
+      live.tseLast5mTs = Number(tseRes.data.t[maxIdx] || 0);
+      live.tseLast5mClose = Number(tseRes.data.c?.[maxIdx] || live.indices.TSE01.price || 0);
+    }
+
+    if (!twnRes || !twnRes.data) return 0;
+    const raw = twnRes.data;
+    const q = raw.quote || {};
+    const tArr = Array.isArray(raw.t) ? raw.t : [];
+    const idxs = tArr.map((_, i) => i).sort((a, b) => tArr[a] - tArr[b]);
+    const lastI = idxs.length ? idxs[idxs.length - 1] : -1;
+
+    const twnObj = live.indices.TWN;
+    const newP = Number(q['6'] || (lastI >= 0 ? raw.c?.[lastI] : 0) || twnObj.price);
+    if (!newP) return 0;
+
+    const prevP = Number(twnObj.price || newP);
+    if (prevP && newP !== prevP) {
+      twnObj.tickDir = newP > prevP ? 'up' : 'down';
+      changedMap.set('TWN', twnObj.tickDir);
+    }
+
+    const chg = Number(q['11'] ?? twnObj.change ?? 0);
+    twnObj.price = newP;
+    twnObj.change = chg;
+    twnObj.pct = Number(q['56'] ?? twnObj.pct ?? 0);
+    twnObj.prevClose = Number(q['21'] || (q['11'] != null ? Number((newP - chg).toFixed(2)) : twnObj.prevClose || newP));
+    twnObj.open = Number(q['19'] || twnObj.prevClose || newP);
+    twnObj.high = Number(q['12'] || (lastI >= 0 ? raw.h?.[lastI] : newP) || newP);
+    twnObj.low = Number(q['13'] || (lastI >= 0 ? raw.l?.[lastI] : newP) || newP);
+    twnObj.volLots = Math.round(Number(q['800001'] || (lastI >= 0 ? raw.v?.[lastI] : 0) || 0));
+    if (q['isTrading'] != null) twnObj.isTradingApi = Number(q['isTrading']);
+    if (lastI >= 0) twnObj.lastBarTs = Number(tArr[lastI] || 0);
+
+    if (live.tseLast5mTs > 0 && idxs.length) {
+      let bestPrice = 0;
+      for (let k = 0; k < idxs.length; k++) {
+        const bi = idxs[k];
+        const bt = Number(tArr[bi]);
+        const bc = Number(raw.c?.[bi] || 0);
+        if (bt <= live.tseLast5mTs + 120 && bc > 0) {
+          bestPrice = bc;
+        }
+      }
+      if (bestPrice > 0) {
+        twnObj.anchorTwnAtTse = bestPrice;
+        twnObj.anchorTseTs = live.tseLast5mTs;
+      }
+    }
+    return 1;
+  }
+
+  // 台指期全天盤狀態與正逆價差計算
+  function getTxfBasisInfo() {
+    const txf = live.indices.TXF;
+    const tse = live.indices.TSE01;
+    const clock = getTaipeiClock();
+    const diff = (txf.price && tse.price) ? Math.round(txf.price - tse.price) : 0;
+    const label = diff > 2 ? '正價差' : diff < -2 ? '逆價差' : '平價差';
+    const diffTxt = `${diff > 0 ? '+' : ''}${diff}`;
+    let sessLabel = '○ 期貨休市';
+    let isLive = false;
+    if (clock.isTxfDay) {
+      sessLabel = '● 日盤即時';
+      isLive = true;
+    } else if (clock.isTxfNight || txf.isTradingApi === 1) {
+      sessLabel = '🌙 夜盤即時';
+      isLive = true;
+    } else if (clock.isWeekday && clock.mins > 825 && clock.mins < 900) {
+      sessLabel = '⏸ 15:00 夜盤開';
+    }
+    return {
+      ready: Boolean(txf.price && tse.price),
+      diff,
+      diffTxt,
+      label,
+      cls: dirCls(diff),
+      sessLabel,
+      isLive
+    };
+  }
+
+  // 富台指 (SGX FTSE Taiwan) 預估換算加權指數（同步收盤錨定，支援跨日國定假日／連假累積）
+  function getTwnImpliedTaiex() {
+    const twn = live.indices.TWN;
+    const tse = live.indices.TSE01;
+    const clock = getTaipeiClock();
+    if (!twn.price || !tse.price) {
+      return {
+        ready: false,
+        est: 0,
+        diff: 0,
+        estPct: 0,
+        cls: 'flat',
+        sessLabel: '假日照開',
+        isLive: false,
+        formulaHtml: '正在同步新加坡富台指與加權指數換算基準...'
+      };
+    }
+
+    const isLive = twn.isTradingApi === 1;
+    const sessLabel = isLive
+      ? '● 盤中・假日照開'
+      : (clock.isWeekend ? '週末收盤・假日照開' : '假日照開・新加坡盤');
+
+    // 現貨盤中 (09:00–13:30)：以昨收等幅推算富台隱含加權點位
+    if (clock.isCashOpen) {
+      const base = Number(tse.prevClose || (tse.price - tse.change) || tse.price);
+      const est = Math.round(base * (1 + Number(twn.pct || 0) / 100));
+      const diff = Math.round(est - base);
+      const leadLag = Math.round(est - tse.price);
+      const estPct = Number(twn.pct || 0);
+      return {
+        ready: true,
+        est,
+        diff,
+        leadLag,
+        estPct,
+        cls: dirCls(diff),
+        sessLabel,
+        isLive,
+        refLabel: '較昨收',
+        formulaHtml: `台股現貨盤中以<strong>加權昨收 ${base.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong> 乘上富台指今日漲跌幅 <strong>${fmtPct(estPct)}</strong> 等幅推算：<span class="num"><strong>≈ ${est.toLocaleString()} 點（較現貨 ${leadLag > 0 ? '+' : ''}${leadLag} 點）</strong></span>。`
+      };
+    }
+
+    // 台股現貨休市／盤後／夜盤／盤前／台灣國定假日：以台股最後收盤同時刻富台價同步錨定
+    if (twn.anchorTwnAtTse > 0) {
+      const base = Number(tse.price);
+      const ratio = twn.price / twn.anchorTwnAtTse;
+      const est = Math.round(base * ratio);
+      const diff = Math.round(est - base);
+      const estPct = Number(((ratio - 1) * 100).toFixed(2));
+      const anchorStr = twn.anchorTseTs ? formatBarDate(twn.anchorTseTs, '5m') : '台股收盤';
+      return {
+        ready: true,
+        est,
+        diff,
+        estPct,
+        cls: dirCls(diff),
+        sessLabel,
+        isLive,
+        refLabel: '估開盤',
+        formulaHtml: `以台股最新收盤時點（<strong>${anchorStr}</strong> 加權 <strong>${base.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong>、同刻富台 <strong>${twn.anchorTwnAtTse.toFixed(1)}</strong>）同步錨定，不重複計算日盤已反應漲跌：<br><span class="num"><strong>${base.toLocaleString(undefined, { maximumFractionDigits: 2 })} × (${twn.price.toFixed(1)} ÷ ${twn.anchorTwnAtTse.toFixed(1)}) ≈ ${est.toLocaleString()} 點（預估 ${diff > 0 ? '+' : ''}${diff} 點 / ${fmtPct(estPct)}）</strong></span>。<br>台灣國定假日、春節或颱風休市期間富台指照常開盤，自動跨日累計休市漲跌。（註：富台單一個股權重上限 20%，若台積電單獨領漲領跌，加權實際波動約為富台之 1.05～1.15 倍。）`
+      };
+    }
+
+    // 初始錨點載入前之備援換算
+    const base = Number(tse.prevClose || tse.price);
+    const est = Math.round(base * (1 + Number(twn.pct || 0) / 100));
+    const diff = Math.round(est - tse.price);
+    const estPct = tse.price ? Number((((est - tse.price) / tse.price) * 100).toFixed(2)) : 0;
+    return {
+      ready: true,
+      est,
+      diff,
+      estPct,
+      cls: dirCls(diff),
+      sessLabel,
+      isLive,
+      refLabel: '估加權',
+      formulaHtml: `依加權基準與富台指漲跌幅（${fmtPct(twn.pct)}）等幅換算預估加權約 <strong class="num">${est.toLocaleString()}</strong> 點。`
+    };
+  }
+
   function collectTargetSymbols() {
     const codes = new Set();
     (live.app?.state?.watchlistStocks || []).forEach(c => { if (stockMap.has(c)) codes.add(c); });
@@ -558,7 +828,7 @@
       codes.add(live.openModalTicker);
     }
 
-    const syms = ['TWS:TSE01:INDEX', 'TWS:OTC01:INDEX'];
+    const syms = ['TWS:TSE01:INDEX', 'TWS:OTC01:INDEX', 'TWF:TXF:FUTURES'];
     codes.forEach(c => syms.push(`TWS:${c}:STOCK`));
     return syms;
   }
@@ -568,22 +838,25 @@
     live.fetching = true;
     try {
       const clock = getTaipeiClock();
-      live.isMarketOpen = clock.isTrading;
+      live.isMarketOpen = clock.isCashOpen;
 
       const syms = collectTargetSymbols();
       const chunks = [];
       for (let i = 0; i < syms.length; i += 140) chunks.push(syms.slice(i, i + 140));
 
-      const results = await Promise.all(
-        chunks.map(ch =>
-          fetch(`${QUOTE_API}${ch.join(',')}?column=I,K`, { cache: 'no-store' })
-            .then(r => (r.ok ? r.json() : null))
-            .catch(() => null)
-        )
-      );
-
       const changedMap = new Map();
-      let received = 0;
+      const [results, twnReceived] = await Promise.all([
+        Promise.all(
+          chunks.map(ch =>
+            fetch(`${QUOTE_API}${ch.join(',')}?column=I,K`, { cache: 'no-store' })
+              .then(r => (r.ok ? r.json() : null))
+              .catch(() => null)
+          )
+        ),
+        syncTwnAndTaiexAnchor(changedMap, manual).catch(() => 0)
+      ]);
+
+      let received = Number(twnReceived || 0);
       results.forEach(res => {
         if (res && Array.isArray(res.data)) {
           res.data.forEach(item => {
@@ -592,6 +865,8 @@
           });
         }
       });
+
+      live.isFuturesOpen = clock.isTxfOpen || live.indices.TXF.isTradingApi === 1 || live.indices.TWN.isTradingApi === 1;
 
       if (received > 0) {
         live.tickCount++;
@@ -630,20 +905,32 @@
     el.classList.add(cls);
   }
 
-  // 頂部常駐精簡指數條
+  // 頂部常駐精簡指數＋全天台指期＋富台指（含預估換算加權）即時條
   function renderTickerStrip() {
     const strip = document.getElementById('live-ticker-strip');
     if (!strip) return;
 
+    const clock = getTaipeiClock();
     const tse = live.indices.TSE01;
     const otc = live.indices.OTC01;
+    const txf = live.indices.TXF;
+    const twn = live.indices.TWN;
+    const txfBasis = getTxfBasisInfo();
+    const twnEst = getTwnImpliedTaiex();
     const bb = live.bullBear || computeMarketBullBear();
     const isPaused = live.pollMs === 0;
-    const statusCls = isPaused ? 'is-paused' : (live.isMarketOpen ? 'is-live' : '');
-    const statusLabel = isPaused ? '⏸ 暫停' : (live.isMarketOpen ? '● LIVE' : '○ 收盤');
+    const anyLive = live.isMarketOpen || live.isFuturesOpen;
+    const statusCls = isPaused ? 'is-paused' : (anyLive ? 'is-live' : '');
+    const statusLabel = isPaused
+      ? '⏸ 暫停'
+      : (live.isMarketOpen
+          ? '● 現貨 LIVE'
+          : (clock.isTxfNight ? '🌙 夜盤 LIVE' : (anyLive ? '● 期貨 LIVE' : '○ 休市')));
 
     const tseSign = tse.change > 0 ? '▲+' : tse.change < 0 ? '▼' : '';
     const otcSign = otc.change > 0 ? '▲+' : otc.change < 0 ? '▼' : '';
+    const txfSign = txf.change > 0 ? '▲+' : txf.change < 0 ? '▼' : '';
+    const twnSign = twn.change > 0 ? '▲+' : twn.change < 0 ? '▼' : '';
 
     strip.innerHTML = `
       <div class="live-strip-inner">
@@ -653,16 +940,30 @@
             <span class="num" style="opacity:0.82">${live.lastSyncStr}</span>
           </span>
 
-          <button type="button" class="live-idx-chip" id="strip-goto-tse" data-strip-idx="TSE01">
+          <button type="button" class="live-idx-chip ${live.activeIndexChart === 'TSE01' ? 'is-selected' : ''}" id="strip-goto-tse" data-strip-idx="TSE01">
             <span class="live-idx-label">加權</span>
-            <strong class="num ${dirCls(tse.change)}">${tse.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
-            <span class="num ${dirCls(tse.change)}">${tseSign}${tse.change.toFixed(2)} (${fmtPct(tse.pct)})</span>
+            <strong class="num ${dirCls(tse.change)}">${fmtIdxPrice('TSE01', tse.price)}</strong>
+            <span class="num ${dirCls(tse.change)}">${tseSign}${fmtIdxChg('TSE01', tse.change)} (${fmtPct(tse.pct)})</span>
           </button>
 
-          <button type="button" class="live-idx-chip" id="strip-goto-otc" data-strip-idx="OTC01">
+          <button type="button" class="live-idx-chip ${live.activeIndexChart === 'OTC01' ? 'is-selected' : ''}" id="strip-goto-otc" data-strip-idx="OTC01">
             <span class="live-idx-label">櫃買</span>
-            <strong class="num ${dirCls(otc.change)}">${otc.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
-            <span class="num ${dirCls(otc.change)}">${otcSign}${otc.change.toFixed(2)} (${fmtPct(otc.pct)})</span>
+            <strong class="num ${dirCls(otc.change)}">${fmtIdxPrice('OTC01', otc.price)}</strong>
+            <span class="num ${dirCls(otc.change)}">${otcSign}${fmtIdxChg('OTC01', otc.change)} (${fmtPct(otc.pct)})</span>
+          </button>
+
+          <button type="button" class="live-idx-chip ${live.activeIndexChart === 'TXF' ? 'is-selected' : ''}" id="strip-goto-txf" data-strip-idx="TXF" title="全天台指期貨（日盤 08:45–13:45 ＋ 夜盤 15:00–05:00）">
+            <span class="live-idx-label">台指期</span>
+            <strong class="num ${dirCls(txf.change)}">${fmtIdxPrice('TXF', txf.price)}</strong>
+            <span class="num ${dirCls(txf.change)}">${txfSign}${fmtIdxChg('TXF', txf.change)} (${fmtPct(txf.pct)})</span>
+            ${txfBasis.ready ? `<span class="strip-sub-tag num ${txfBasis.cls}">價差${txfBasis.diffTxt}</span>` : ''}
+          </button>
+
+          <button type="button" class="live-idx-chip ${live.activeIndexChart === 'TWN' ? 'is-selected' : ''}" id="strip-goto-twn" data-strip-idx="TWN" title="新加坡富台指近月（台灣國定假日／春節照常開盤）＋預估換算加權">
+            <span class="live-idx-label">富台指</span>
+            <strong class="num ${dirCls(twn.change)}">${twn.price ? fmtIdxPrice('TWN', twn.price) : '同步中'}</strong>
+            ${twn.price ? `<span class="num ${dirCls(twn.change)}">${twnSign}${fmtIdxChg('TWN', twn.change)} (${fmtPct(twn.pct)})</span>` : ''}
+            ${twnEst.ready ? `<span class="strip-est-pill num">估加權 <strong class="${twnEst.cls}">≈${twnEst.est.toLocaleString()}</strong> <span class="${twnEst.cls}">(${twnEst.diff > 0 ? '+' : ''}${twnEst.diff})</span></span>` : ''}
           </button>
 
           <button type="button" class="live-bb-chip" id="strip-goto-bb">
@@ -697,7 +998,10 @@
     strip.querySelectorAll('[data-strip-idx]').forEach(btn => {
       btn.onclick = () => {
         live.activeIndexChart = btn.dataset.stripIdx;
-        if (live.app) live.app.navigate('live');
+        if (live.app) {
+          if (live.app.state?.section === 'live') live.app.renderApp();
+          else live.app.navigate('live');
+        }
       };
     });
     const bbBtn = strip.querySelector('#strip-goto-bb');
@@ -763,19 +1067,23 @@
   }
 
   function buildLocalFallbackSeries(symbol, tfObj) {
-    if (tfObj.id === '1D' && symbol === 'TWS:TSE01:INDEX' && Array.isArray(D.marketSummary?.taiexSeries) && D.marketSummary.taiexSeries.length) {
+    const isTaiexLike = symbol === 'TWS:TSE01:INDEX' || symbol === 'TWF:TXF:FUTURES' || symbol === 'GF:TWNCON:FUTURES';
+    if (tfObj.id === '1D' && isTaiexLike && Array.isArray(D.marketSummary?.taiexSeries) && D.marketSummary.taiexSeries.length) {
       const year = Number(String(D.DATA_DATE || '2026').slice(0, 4)) || 2026;
+      const scale = symbol === 'GF:TWNCON:FUTURES' ? 0.0848 : 1;
+      const dec = symbol === 'TWF:TXF:FUTURES' ? 0 : (symbol === 'GF:TWNCON:FUTURES' ? 1 : 2);
+      const roundV = v => Number((Number(v || 0) * scale).toFixed(dec));
       const pts = D.marketSummary.taiexSeries.map(item => {
         const [mm, dd] = String(item.date || '01/01').split('/').map(Number);
         const ts = Math.floor(Date.UTC(year, Math.max(0, (mm || 1) - 1), dd || 1, 5, 30) / 1000);
-        const c = Number(item.close || 0);
+        const c = roundV(item.close);
         return {
           t: ts,
-          o: Number(item.open || c),
-          h: Number(item.high || c),
-          l: Number(item.low || c),
+          o: roundV(item.open || item.close),
+          h: roundV(item.high || item.close),
+          l: roundV(item.low || item.close),
           c,
-          v: Number(item.turnover || 0) * 1e12,
+          v: symbol.includes(':FUTURES') ? 85000 : Number(item.turnover || 0) * 1e12,
           vwap: c
         };
       }).filter(p => p.c > 0);
@@ -881,7 +1189,15 @@
     const ref = (q['6'] != null && q['11'] != null)
       ? Number((Number(q['6']) - Number(q['11'])).toFixed(2))
       : Number(q['21'] || pts[0]?.o || 0);
-    const sess = (raw.session && raw.session[0]) ? raw.session[0] : null;
+    let sess = null;
+    if (Array.isArray(raw.session) && raw.session.length) {
+      const firstS = raw.session[0];
+      const lastS = raw.session[raw.session.length - 1];
+      const lastPtT = pts[pts.length - 1]?.t || 0;
+      sess = (raw.session.length > 1 && lastPtT > firstS[1])
+        ? [firstS[0], lastS[1]]
+        : firstS;
+    }
 
     const entry = { pts, ref, sess, fetchedAt: nowMs };
     live.chartCache.set(cacheKey, entry);
@@ -998,7 +1314,9 @@
       const cls = diff > 0 ? 'up' : (diff < 0 ? 'down' : '');
       const volTxt = symbol.includes(':INDEX')
         ? `${(b.v / 1e8).toFixed(1)}億`
-        : `${Math.round(b.v).toLocaleString()}張`;
+        : (symbol.includes(':FUTURES')
+            ? `${Math.round(b.v).toLocaleString()}口`
+            : `${Math.round(b.v).toLocaleString()}張`);
 
       if (ohlcEl) {
         ohlcEl.innerHTML = tfObj.isLine
@@ -1056,7 +1374,8 @@
           ctx.fillText(formatBarDate(ts, '1m'), Math.max(padL, Math.min(W - padR - 30, x - 14)), H - 3);
         });
 
-        const barW = Math.max(1.4, (plotW / 270) * 0.72);
+        const barSlots = Math.max(60, Math.min(960, Math.round(spanT / 60)));
+        const barW = Math.max(1.2, (plotW / barSlots) * 0.72);
         viewPts.forEach((p, i) => {
           const x = xOf(p.t);
           const col = p.c >= (i > 0 ? viewPts[i - 1].c : ref) ? upCol : downCol;
@@ -1428,20 +1747,136 @@
     }).join('');
   }
 
+  // 即時四大基準看板：加權、櫃買、全天台指期（日+夜）、新加坡富台指（假日照開＋預估換算加權）
+  function buildLiveBenchmarkBarHtml() {
+    const tse = live.indices.TSE01;
+    const otc = live.indices.OTC01;
+    const txf = live.indices.TXF;
+    const twn = live.indices.TWN;
+    const txfBasis = getTxfBasisInfo();
+    const twnEst = getTwnImpliedTaiex();
+    const wasFormulaOpen = document.getElementById('tip-twn-formula')?.classList.contains('open');
+
+    const chgTxt = (code, v) => `${v > 0 ? '▲ +' : v < 0 ? '▼ ' : ''}${fmtIdxChg(code, v)}`;
+
+    return `
+      <div class="live-bench-grid">
+        <div role="button" tabindex="0" class="live-bench-card ${live.activeIndexChart === 'TSE01' ? 'active' : ''}" id="bench-card-TSE01" data-live-chart-sym="TSE01">
+          <div class="bench-head">
+            <span class="bench-title">加權指數</span>
+            <span class="bench-sess ${live.isMarketOpen ? 'is-live' : ''}">${live.isMarketOpen ? '● 現貨盤中' : '現貨 09:00–13:30'}</span>
+          </div>
+          <div class="bench-main">
+            <strong class="bench-price num ${dirCls(tse.change)}">${fmtIdxPrice('TSE01', tse.price)}</strong>
+            <span class="${tse.pct > 0 ? 'badge-up' : tse.pct < 0 ? 'badge-down' : 'badge-flat'} num">${fmtPct(tse.pct)}</span>
+          </div>
+          <div class="bench-sub num">
+            <span class="${dirCls(tse.change)}">${chgTxt('TSE01', tse.change)}</span>
+            <span>高 ${Math.round(tse.high).toLocaleString()} / 低 ${Math.round(tse.low).toLocaleString()}</span>
+          </div>
+        </div>
+
+        <div role="button" tabindex="0" class="live-bench-card ${live.activeIndexChart === 'OTC01' ? 'active' : ''}" id="bench-card-OTC01" data-live-chart-sym="OTC01">
+          <div class="bench-head">
+            <span class="bench-title">櫃買指數</span>
+            <span class="bench-sess ${live.isMarketOpen ? 'is-live' : ''}">${live.isMarketOpen ? '● 現貨盤中' : '上櫃 09:00–13:30'}</span>
+          </div>
+          <div class="bench-main">
+            <strong class="bench-price num ${dirCls(otc.change)}">${fmtIdxPrice('OTC01', otc.price)}</strong>
+            <span class="${otc.pct > 0 ? 'badge-up' : otc.pct < 0 ? 'badge-down' : 'badge-flat'} num">${fmtPct(otc.pct)}</span>
+          </div>
+          <div class="bench-sub num">
+            <span class="${dirCls(otc.change)}">${chgTxt('OTC01', otc.change)}</span>
+            <span>高 ${fmtIdxPrice('OTC01', otc.high)} / 低 ${fmtIdxPrice('OTC01', otc.low)}</span>
+          </div>
+        </div>
+
+        <div role="button" tabindex="0" class="live-bench-card bench-card-txf ${live.activeIndexChart === 'TXF' ? 'active' : ''}" id="bench-card-TXF" data-live-chart-sym="TXF">
+          <div class="bench-head">
+            <span class="bench-title">全天台指期 <span class="bench-code">TXF</span></span>
+            <span class="bench-sess ${txfBasis.isLive ? 'is-live' : ''}">${txfBasis.sessLabel}</span>
+          </div>
+          <div class="bench-main">
+            <strong class="bench-price num ${dirCls(txf.change)}">${fmtIdxPrice('TXF', txf.price)}</strong>
+            <span class="${txf.pct > 0 ? 'badge-up' : txf.pct < 0 ? 'badge-down' : 'badge-flat'} num">${fmtPct(txf.pct)}</span>
+          </div>
+          <div class="bench-sub num">
+            <span class="${dirCls(txf.change)}">${chgTxt('TXF', txf.change)}</span>
+            <span>${txfBasis.ready ? `${txfBasis.label} <strong class="${txfBasis.cls}">${txfBasis.diffTxt} 點</strong>` : '日+夜全天盤'}${txf.volLots ? `・${txf.volLots.toLocaleString()}口` : ''}</span>
+          </div>
+        </div>
+
+        <div role="button" tabindex="0" class="live-bench-card bench-card-twn ${live.activeIndexChart === 'TWN' ? 'active' : ''}" id="bench-card-TWN" data-live-chart-sym="TWN">
+          <div class="twn-card-split">
+            <div class="twn-left">
+              <div class="bench-head">
+                <span class="bench-title">新加坡富台指</span>
+                <span class="bench-sess ${twnEst.isLive ? 'is-live' : 'is-holiday'}">${twnEst.sessLabel}</span>
+              </div>
+              <div class="bench-main">
+                <strong class="bench-price num ${dirCls(twn.change)}">${twn.price ? fmtIdxPrice('TWN', twn.price) : '同步中'}</strong>
+                ${twn.price ? `<span class="${twn.pct > 0 ? 'badge-up' : twn.pct < 0 ? 'badge-down' : 'badge-flat'} num">${fmtPct(twn.pct)}</span>` : ''}
+              </div>
+              <div class="bench-sub num">
+                <span class="${dirCls(twn.change)}">${twn.price ? chgTxt('TWN', twn.change) : '載入報價'}</span>
+                <span>台灣假日照開</span>
+              </div>
+            </div>
+
+            <div class="twn-est-box">
+              <div class="twn-est-top">
+                <span class="twn-est-lbl">預估換算加權</span>
+                <button type="button" class="tip-btn twn-tip-btn ${wasFormulaOpen ? 'active' : ''}" data-tip-target="tip-twn-formula" title="查看富台指換算加權公式">ⓘ 換算</button>
+              </div>
+              <div class="twn-est-val num ${twnEst.cls}">${twnEst.ready ? `≈ ${twnEst.est.toLocaleString()}` : '計算中...'}</div>
+              <div class="twn-est-diff num ${twnEst.cls}">${twnEst.ready ? `${twnEst.refLabel || '估開盤'} ${twnEst.diff > 0 ? '▲+' : twnEst.diff < 0 ? '▼' : ''}${twnEst.diff} 點 (${fmtPct(twnEst.estPct)})` : '同步收盤錨點'}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="tip-twn-formula" class="tip-drawer ${wasFormulaOpen ? 'open' : ''}">
+        ${twnEst.formulaHtml}
+      </div>
+    `;
+  }
+
+  function buildLiveHeroIdxHtml(idxObj) {
+    const chgSign = idxObj.change > 0 ? '+' : '';
+    const txfBasis = idxObj.code === 'TXF' ? getTxfBasisInfo() : null;
+    const twnEst = idxObj.code === 'TWN' ? getTwnImpliedTaiex() : null;
+    return `
+      <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap" id="live-hero-idx">
+        <h2 class="card-title" style="font-size:15.5px">${esc(idxObj.name)}</h2>
+        <span class="num ${dirCls(idxObj.change)}" style="font-size:22px;font-weight:800" data-live-idx-hero-price="${idxObj.code}">${fmtIdxPrice(idxObj.code, idxObj.price)}</span>
+        <span class="${idxObj.pct > 0 ? 'badge-up' : idxObj.pct < 0 ? 'badge-down' : 'badge-flat'} num" data-live-idx-hero-pct="${idxObj.code}">${chgSign}${fmtIdxChg(idxObj.code, idxObj.change)} (${fmtPct(idxObj.pct)})</span>
+        ${txfBasis && txfBasis.ready ? `<span class="tag-pill num">${txfBasis.sessLabel}｜${txfBasis.label} <strong class="${txfBasis.cls}">${txfBasis.diffTxt} 點</strong></span>` : ''}
+        ${twnEst && twnEst.ready ? `<span class="tag-pill accent num">預估換算加權 <strong class="${twnEst.cls}">≈ ${twnEst.est.toLocaleString()} (${twnEst.diff > 0 ? '+' : ''}${twnEst.diff} 點)</strong></span>` : ''}
+      </div>
+      <span class="card-meta num">高 <span class="up">${fmtIdxPrice(idxObj.code, idxObj.high)}</span> / 低 <span class="down">${fmtIdxPrice(idxObj.code, idxObj.low)}</span></span>
+    `;
+  }
+
   // 極簡乾淨版「即時看盤」主頁
   function renderLiveView() {
     recomputeThemesLive();
     computeMarketBullBear();
 
+    const clock = getTaipeiClock();
     const idxObj = live.indices[live.activeIndexChart] || live.indices.TSE01;
-    const chgSign = idxObj.change > 0 ? '+' : '';
     const boardStocks = getLiveBoardStocks();
     const curTheme = themeMap.get(live.selectedThemeSlug) || (D.themes || [])[0];
+    const anyLive = live.isMarketOpen || live.isFuturesOpen;
+    const pageBadge = live.isMarketOpen
+      ? '● 現貨＋期貨盤中跳動'
+      : (clock.isTxfNight ? '🌙 台指期夜盤即時跳動' : (anyLive ? '● 期貨盤中即時跳動' : '收盤快照'));
 
     const idxSwitchHtml = `
-      <div class="seg-group kline-extra-slot" role="group" aria-label="指數切換">
+      <div class="seg-group kline-extra-slot" role="group" aria-label="指數與期貨切換">
         <button type="button" class="seg-btn ${live.activeIndexChart === 'TSE01' ? 'active' : ''}" data-live-chart-sym="TSE01">加權</button>
         <button type="button" class="seg-btn ${live.activeIndexChart === 'OTC01' ? 'active' : ''}" data-live-chart-sym="OTC01">櫃買</button>
+        <button type="button" class="seg-btn ${live.activeIndexChart === 'TXF' ? 'active' : ''}" data-live-chart-sym="TXF">台指期</button>
+        <button type="button" class="seg-btn ${live.activeIndexChart === 'TWN' ? 'active' : ''}" data-live-chart-sym="TWN">富台指</button>
       </div>
     `;
 
@@ -1449,23 +1884,22 @@
       <div class="page-bar">
         <div class="page-bar-left">
           <h1 class="page-bar-title">即時看盤</h1>
-          <span class="tag-pill num">${live.isMarketOpen ? '● 盤中即時跳動' : '收盤快照'}</span>
+          <span class="tag-pill num">${pageBadge}</span>
         </div>
         <button type="button" class="tip-btn" data-tip-target="tip-live-guide">ⓘ 操作提示</button>
       </div>
       <div id="tip-live-guide" class="tip-drawer">
-        支援<strong>分時 / 5分K / 60分K / 日K / 週K / 月K</strong>切換與點擊 <strong>MA5~MA60</strong> 開關均線；點擊供應鏈卡片可篩選下方成分股，點擊任一個股可查看<strong>最佳五檔委買委賣</strong>與技術線圖。
+        點選上方<strong>加權、櫃買、全天台指期（日+夜）、新加坡富台指（台灣假日照開＋預估換算加權）</strong>可一鍵切換下方 <strong>分時 / 5分K / 60分K / 日K / 週K / 月K</strong> 與 <strong>MA5~MA60</strong> 均線；點選任一個股可看最佳五檔委買委賣。
       </div>
+
+      <section id="live-bench-section">
+        ${buildLiveBenchmarkBarHtml()}
+      </section>
 
       <section class="grid-main-side">
         <div class="card">
-          <div class="card-header" style="margin-bottom:8px">
-            <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap" id="live-hero-idx">
-              <h2 class="card-title" style="font-size:15.5px">${esc(idxObj.name)}</h2>
-              <span class="num ${dirCls(idxObj.change)}" style="font-size:22px;font-weight:800" data-live-idx-hero-price="${idxObj.code}">${idxObj.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-              <span class="${idxObj.pct > 0 ? 'badge-up' : idxObj.pct < 0 ? 'badge-down' : 'badge-flat'} num" data-live-idx-hero-pct="${idxObj.code}">${chgSign}${idxObj.change.toFixed(2)} (${fmtPct(idxObj.pct)})</span>
-            </div>
-            <span class="card-meta num">高 <span class="up">${idxObj.high.toLocaleString()}</span> / 低 <span class="down">${idxObj.low.toLocaleString()}</span></span>
+          <div class="card-header" style="margin-bottom:8px" id="live-hero-header">
+            ${buildLiveHeroIdxHtml(idxObj)}
           </div>
 
           ${renderKlineWidgetShell('live-main-kwidget', live.liveTf, 245, idxSwitchHtml)}
@@ -1651,8 +2085,20 @@
 
     if (changedMap.has('TSE01')) triggerFlash(document.getElementById('strip-goto-tse'), changedMap.get('TSE01'));
     if (changedMap.has('OTC01')) triggerFlash(document.getElementById('strip-goto-otc'), changedMap.get('OTC01'));
+    if (changedMap.has('TXF')) triggerFlash(document.getElementById('strip-goto-txf'), changedMap.get('TXF'));
+    if (changedMap.has('TWN')) triggerFlash(document.getElementById('strip-goto-twn'), changedMap.get('TWN'));
 
-    if (live.app?.state?.section === 'live') {
+    const benchSec = document.getElementById('live-bench-section');
+    if (benchSec) {
+      benchSec.innerHTML = buildLiveBenchmarkBarHtml();
+      bindTipToggles(benchSec);
+      bindChartSymSwitches(benchSec);
+      ['TSE01', 'OTC01', 'TXF', 'TWN'].forEach(code => {
+        if (changedMap.has(code)) triggerFlash(document.getElementById(`bench-card-${code}`), changedMap.get(code));
+      });
+    }
+
+    if (document.getElementById('live-main-kwidget')) {
       const bbCard = document.getElementById('live-bullbear-card');
       if (bbCard) {
         bbCard.innerHTML = buildBullBearCardInner();
@@ -1666,17 +2112,11 @@
       }
 
       const idxObj = live.indices[live.activeIndexChart] || live.indices.TSE01;
-      const heroP = document.querySelector(`[data-live-idx-hero-price="${idxObj.code}"]`);
-      const heroPct = document.querySelector(`[data-live-idx-hero-pct="${idxObj.code}"]`);
-      if (heroP) {
-        heroP.className = `num ${dirCls(idxObj.change)}`;
-        heroP.textContent = idxObj.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        if (changedMap.has(idxObj.code)) triggerFlash(heroP, changedMap.get(idxObj.code));
-      }
-      if (heroPct) {
-        const sign = idxObj.change > 0 ? '+' : '';
-        heroPct.className = `${idxObj.pct > 0 ? 'badge-up' : idxObj.pct < 0 ? 'badge-down' : 'badge-flat'} num`;
-        heroPct.textContent = `${sign}${idxObj.change.toFixed(2)} (${fmtPct(idxObj.pct)})`;
+      const heroHeader = document.getElementById('live-hero-header');
+      if (heroHeader) {
+        heroHeader.innerHTML = buildLiveHeroIdxHtml(idxObj);
+        const heroP = heroHeader.querySelector(`[data-live-idx-hero-price="${idxObj.code}"]`);
+        if (heroP && changedMap.has(idxObj.code)) triggerFlash(heroP, changedMap.get(idxObj.code));
       }
     }
 
@@ -1777,9 +2217,17 @@
 
   function bindChartSymSwitches(root) {
     root.querySelectorAll('[data-live-chart-sym]').forEach(btn => {
-      btn.onclick = () => {
+      const activate = (e) => {
+        if (e && e.target && e.target.closest('[data-tip-target]')) return;
         live.activeIndexChart = btn.dataset.liveChartSym;
         if (live.app) live.app.renderApp();
+      };
+      btn.onclick = activate;
+      btn.onkeydown = (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          activate(e);
+        }
       };
     });
   }
@@ -1823,7 +2271,7 @@
       const themesBoard = root.querySelector('#live-themes-board');
       if (themesBoard) bindLiveThemeBoardEvents(themesBoard);
 
-      mountKlineWidget('live-main-kwidget', `TWS:${live.activeIndexChart}:INDEX`, live.liveTf, 245, false, nextTf => {
+      mountKlineWidget('live-main-kwidget', getIndexSymbol(live.activeIndexChart), live.liveTf, 245, false, nextTf => {
         live.liveTf = nextTf;
       });
     }
@@ -1831,7 +2279,7 @@
     // 焦點 -> 大盤總覽頁面的多週期 K 線掛載（不依賴 live.app 初始化順序）
     if (root.querySelector('#market-main-kwidget')) {
       bindChartSymSwitches(root);
-      mountKlineWidget('market-main-kwidget', `TWS:${live.activeIndexChart}:INDEX`, live.marketTf, 255, false, nextTf => {
+      mountKlineWidget('market-main-kwidget', getIndexSymbol(live.activeIndexChart), live.marketTf, 255, false, nextTf => {
         live.marketTf = nextTf;
       });
     }
