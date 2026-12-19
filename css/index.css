@@ -2964,3 +2964,50 @@ body {
 
 
 
+
+/* ===== 訪客統計小卡片 / 站長流量圖 ===== */
+.visitor-card {
+  display: flex;
+  align-items: center;
+  gap: 6px 18px;
+  flex-wrap: wrap;
+  padding: 9px 14px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  font-size: 12.5px;
+}
+.vs-item { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.vs-label { color: var(--ink-muted); }
+.vs-item strong { font-size: 15px; font-weight: 700; color: var(--ink-primary); }
+.vs-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #22c55e; align-self: center;
+  box-shadow: 0 0 0 0 rgba(34, 197, 94, .55);
+  animation: vs-pulse 1.8s infinite;
+}
+@keyframes vs-pulse { 70% { box-shadow: 0 0 0 7px rgba(34, 197, 94, 0); } 100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); } }
+.vs-tip { margin-left: auto; padding: 1px 8px; }
+.owner-traffic { padding: 14px; }
+.owner-traffic-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.owner-traffic-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, auto)); gap: 6px 18px; }
+.owner-traffic-kpis > div { display: flex; flex-direction: column; gap: 2px; }
+.owner-traffic-kpis span { font-size: 11px; color: var(--ink-muted); }
+.owner-traffic-kpis strong { font-size: 18px; font-weight: 700; }
+.owner-traffic-kpis em { font-style: normal; font-size: 10.5px; color: var(--ink-muted); }
+.owner-traffic-chart { position: relative; width: 100%; }
+.owner-traffic-chart canvas { display: block; touch-action: pan-y; }
+.owner-traffic-tip {
+  display: none; position: absolute; top: 0; pointer-events: none;
+  padding: 4px 9px; border-radius: 6px; font-size: 11.5px; white-space: nowrap;
+  background: var(--bg-elevated); border: 1px solid var(--border-subtle); box-shadow: 0 4px 14px rgba(0,0,0,.25);
+}
+.owner-traffic-tip span { color: var(--ink-muted); }
+.vs-loading { padding: 40px 0; text-align: center; color: var(--ink-muted); font-size: 12.5px; }
+@media (max-width: 640px) {
+  .visitor-card { gap: 4px 12px; padding: 8px 11px; font-size: 11.5px; }
+  .vs-item strong { font-size: 14px; }
+  .owner-traffic-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  .owner-traffic-kpis strong { font-size: 16px; }
+}

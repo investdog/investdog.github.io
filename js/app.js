@@ -564,6 +564,8 @@
         資料日 ${escHtml(m.date)}（同步時間 ${escHtml(D.SYNCED_AT || D.DATA_DATE)}）：加權收 <strong>${m.index.toLocaleString()}</strong> 點（${chgSign}${m.change} / ${fmtPct(m.pct)}），上市櫃成交值 <strong>${m.turnoverTrillion} 兆元</strong>，共 ${m.upThemesCount}/${m.totalThemesCount} 條核心供應鏈收紅。
       </div>
 
+      ${window.InvestDogStats ? window.InvestDogStats.cardHtml() : ''}
+
       <section class="kpi-grid" aria-label="大盤核心指標">
         <div class="kpi-tile">
           <div class="kpi-label"><span>加權指數</span><span class="${badgeClass(m.pct)} num" data-live-kpi-taiex-pct="1">${fmtPct(m.pct)}</span></div>

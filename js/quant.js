@@ -1447,6 +1447,7 @@ if __name__ == "__main__":
             <div class="seg-group" role="tablist">
               <button type="button" class="seg-btn ${qState.subMode === 'backtest' ? 'active' : ''}" data-q-submode="backtest">🧪 策略模擬回測</button>
               <button type="button" class="seg-btn ${qState.subMode === 'shioaji' ? 'active' : ''}" data-q-submode="shioaji">⚡ 永豐期貨串接</button>
+              <button type="button" class="seg-btn ${qState.subMode === 'traffic' ? 'active' : ''}" data-q-submode="traffic">📈 流量統計</button>
             </div>
           ` : ''}
         </div>
@@ -1465,10 +1466,16 @@ if __name__ == "__main__":
           ? '以真實歷史／日夜盤 K 線（台指期最高 1,300+ 根 5分K，另支援全市場 2,310 檔個股與 ETF）模擬扣除期交稅／證交稅、手續費與滑價後之真實量化策略績效。'
           : (qState.subMode === 'backtest'
               ? '以真實歷史／日夜盤 K 線模擬扣除稅費與滑價後之真實績效。調好參數可一鍵匯出「永豐金 Shioaji 自動交易 Python 腳本」。'
-              : '【站長私密專區】支援站內即時台指期模擬倉，或連線您電腦本機執行的永豐金 Shioaji 橋接器 (127.0.0.1:8787)。外人無法看見此專區，點擊右上「🔒 隱藏專區」即可隨時收合上鎖。')}
+              : qState.subMode === 'traffic'
+                ? '【站長私密】每日進站人數（每台裝置每天計一次），12/10–12/18 為 Cloudflare 流量回補；滑鼠移到曲線上可看單日數字與線上高峰。'
+                : '【站長私密專區】支援站內即時台指期模擬倉，或連線您電腦本機執行的永豐金 Shioaji 橋接器 (127.0.0.1:8787)。外人無法看見此專區，點擊右上「🔒 隱藏專區」即可隨時收合上鎖。')}
       </div>
 
-      ${(!owner || qState.subMode === 'backtest') ? renderBacktestSubView(inst, strat, owner) : renderShioajiSubView()}
+      ${(!owner || qState.subMode === 'backtest')
+        ? renderBacktestSubView(inst, strat, owner)
+        : qState.subMode === 'traffic'
+          ? (window.InvestDogStats ? window.InvestDogStats.ownerPanelHtml() : '')
+          : renderShioajiSubView()}
     `;
   }
 
@@ -2004,6 +2011,11 @@ if __name__ == "__main__":
         qState.app?.renderApp();
       };
     });
+
+    if (owner && qState.subMode === 'traffic') {
+      window.InvestDogStats?.mountOwnerPanel(root.querySelector('#owner-traffic-panel'));
+      return;
+    }
 
     if (!owner || qState.subMode === 'backtest') {
       const targetSel = root.querySelector('#bt-target-type');

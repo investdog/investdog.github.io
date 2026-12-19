@@ -1,7 +1,7 @@
 /* InvestDog service worker — network-first.
    Online: always fetches the latest synced data from GitHub Pages.
    Weak / no signal (MRT, elevator...): falls back to the last version you opened. */
-const CACHE = 'investdog-v9';
+const CACHE = 'investdog-v10';
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -20,6 +20,7 @@ self.addEventListener('fetch', (event) => {
   const sameOrigin = url.origin === self.location.origin;
   const isFont = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
   if (!sameOrigin && !isFont) return;
+  if (sameOrigin && url.pathname.startsWith('/api/')) return;
 
   event.respondWith(
     fetch(req)

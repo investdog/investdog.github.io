@@ -1,0 +1,17 @@
+name = "investdog-counter"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+account_id = "c8746d9400716f9d4d223c2548b2516e"
+workers_dev = false
+
+routes = [
+  { pattern = "investdog.win/api/stats*", zone_name = "investdog.win" }
+]
+
+[[durable_objects.bindings]]
+name = "COUNTER"
+class_name = "Counter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Counter"]
